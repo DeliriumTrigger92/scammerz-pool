@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Scammerz Pool</title>
-<meta name="claude:search" content="A two-team game of 8-ball pool played by sending links in a group chat. Take a turn, copy the link, and the next person watches a replay before shooting. Traditional walnut table with cloth colors to choose, balls with faces that roll with them, or plain numbered balls, optional chaos twists each turn, and joke lines you can rewrite. Clean white start page, dark green game screen. Also called billiards, turn-based pool, GamePigeon-style pool.">
+<meta name="claude:search" content="A two-team game of 8-ball pool played by sending links in a group chat. Take a turn, copy the link, and the next person watches a replay before shooting. Traditional walnut table with cloth colors to choose, balls with faces that roll with them, or plain numbered balls, optional chaos twists each turn, and joke lines you can rewrite, and a win-loss leaderboard by player name. Clean white start page, dark green game screen. Also called billiards, turn-based pool, GamePigeon-style pool.">
 <meta name="theme-color" content="#0b241e">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -80,7 +80,7 @@ fieldset{border:0;margin:0;padding:0}
       <fieldset><legend>Balls</legend><div class="opts"><label><input type="radio" name="balls" id="b-eyes" value="eyes"><span>Faces</span></label><label><input type="radio" name="balls" id="b-num" value="num"><span>Numbers only</span></label></div></fieldset>
     </div>
     <label class="check" for="chaos"><input type="checkbox" id="chaos" checked><span>Chaos mode<small>Most turns get a random twist: slick cloth, trampoline rails, lights out and more.</small></span></label>
-    <div class="row"><button class="go" type="submit">Start a new game</button><button type="button" id="toLines">Edit the trash talk</button></div>
+    <div class="row"><button class="go" type="submit">Start a new game</button><button type="button" id="toBoard">Leaderboard</button><button type="button" id="toLines">Edit the trash talk</button></div>
   </form>
   <section id="paste">
     <label for="link">Have a game link that didn't open?</label>
@@ -105,6 +105,31 @@ fieldset{border:0;margin:0;padding:0}
   <div id="evs"></div>
   <div class="row foot"><button id="packCopy" class="go">Copy my lines as a link</button><button id="packReset">Restore the originals</button></div>
   <p class="hint" id="packMsg" role="status"></p>
+</main>
+
+<style>
+#board h2{font-size:clamp(34px,8vw,48px);margin:22px 0 10px}
+#board h3{font-size:20px;margin:32px 0 6px;letter-spacing:-.02em}
+#board table{width:100%;border-collapse:collapse;margin-top:22px;font-variant-numeric:tabular-nums}
+#board th{font-size:14px;font-weight:700;color:var(--soft);padding:8px 6px;text-align:right}
+#board td{padding:13px 6px;border-top:1px solid var(--line);text-align:right;font-size:17px}
+#board th:nth-child(-n+2),#board td:nth-child(-n+2){text-align:left}
+#board td:nth-child(2){font-weight:700;overflow-wrap:anywhere;width:50%}
+#board td:first-child{color:var(--soft);width:34px}
+#board tr.first td{font-size:22px;font-weight:800;color:var(--green);border-top:2px solid var(--green)}
+#board li{padding:9px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+#board ul{list-style:none;margin:0;padding:0}
+#board time{color:var(--soft);font-size:14px;flex:none}
+</style>
+<main id="board" class="page" hidden>
+  <button id="fromBoard">Back</button>
+  <h2>Leaderboard</h2>
+  <p>Finished games count by the names entered at the start, so use the same name every time. Recent results travel inside game links, so everyone who opens them keeps up.</p>
+  <table id="ranks"><thead><tr><th><span aria-label="Rank">#</span></th><th>Player</th><th>Won</th><th>Lost</th><th>Win %</th></tr></thead><tbody></tbody></table>
+  <p id="noGames" style="margin-top:22px;font-weight:700;color:var(--ink)">No finished games yet. Go beat somebody.</p>
+  <div id="recent"><h3>Latest games</h3><ul></ul></div>
+  <div class="row" style="margin-top:28px"><button id="boardCopy" class="go">Copy leaderboard link</button><button id="boardClear" class="stop">Clear leaderboard</button></div>
+  <p class="hint" id="boardMsg" role="status"></p>
 </main>
 
 <style>
@@ -278,14 +303,27 @@ const b64=u=>btoa(Array.from(u,c=>String.fromCharCode(c)).join('')).replace(/=+$
 const un64=t=>Uint8Array.from(atob(t.replace(/-([01])/g,(m,d)=>d==='0'?'+':'/')),c=>c.charCodeAt(0));
 const te=new TextEncoder,td=new TextDecoder;
 function writer(){const a=[];const w={a,u8:v=>a.push(v&255),u16:v=>{a.push(v>>8&255,v&255)},xy:p=>{const x=p?qz(p[0],W):4095,y=p?qz(p[1],H):4095;a.push(x>>4,(x&15)<<4|y>>8,y&255)},str:s=>{let t=s;while(te.encode(t).length>250)t=t.slice(0,-1);const u=te.encode(t);a.push(u.length,...u)}};return w}
-function reader(u){let i=0;const n=()=>{if(i>=u.length)throw Error('short');return u[i++]};return{u8:n,u16:()=>n()<<8|n(),i16(){const v=this.u16();return v>32767?v-65536:v},xy(){const a=n(),b=n(),c=n(),x=a<<4|b>>4,y=(b&15)<<8|c;return x===4095?null:[x*W/4094,y*H/4094]},str(){const l=n();if(i+l>u.length)throw Error('short');i+=l;return td.decode(u.subarray(i-l,i))}}}
+function reader(u){let i=0;const n=()=>{if(i>=u.length)throw Error('short');return u[i++]};return{more:()=>i<u.length,u8:n,u16:()=>n()<<8|n(),i16(){const v=this.u16();return v>32767?v-65536:v},xy(){const a=n(),b=n(),c=n(),x=a<<4|b>>4,y=(b&15)<<8|c;return x===4095?null:[x*W/4094,y*H/4094]},str(){const l=n();if(i+l>u.length)throw Error('short');i+=l;return td.decode(u.subarray(i-l,i))}}}
 function wS(w,S,names){w.u8(S.chaos|S.team<<1|S.grp<<2|S.hand<<4|S.brk<<5|S.over<<6);w.u16(S.turn);w.u8(S.tp[0]<<4|S.tp[1]);if(names){w.u16(S.seed);for(const t of S.teams){w.u8(t.length);t.forEach(w.str)}}S.pos.forEach(w.xy)}
 function rS(r,from){const f=r.u8(),S={chaos:!!(f&1),team:f>>1&1,grp:Math.min(2,f>>2&3),hand:!!(f&16),brk:!!(f&32),over:Math.min(2,f>>6),turn:r.u16()};const t=r.u8();S.tp=[t>>4,t&15];
  if(from){S.seed=from.seed;S.teams=from.teams}else{S.seed=r.u16();S.teams=[0,1].map(()=>{const n=r.u8();if(!n||n>4)throw Error('names');return Array.from({length:n},()=>r.str().slice(0,14)||'Someone')})}
  S.pos=Array.from({length:16},()=>r.xy());if(!S.pos[0]&&!S.over)throw Error('cue');return S}
-function encode(G){const w=writer();w.u8(1);wS(w,G.base,true);w.u8(G.shots.length);for(const s of G.shots){w.u16(s.dx&65535);w.u16(s.dy&65535);w.u8(s.pow);w.u8(s.sx+7<<4|s.sy+7);w.u8(evI[s.ev]|(s.place?128:0));if(s.place)w.xy(s.place);w.str(s.line)}wS(w,G.S,false);w.str(G.note||'');return'g'+b64(w.a)}
-function decode(t){const r=reader(un64(t.slice(1)));if(r.u8()!==1)throw Error('version');const base=rS(r),shots=[];for(let n=r.u8();n--;){const s={dx:r.i16(),dy:r.i16(),pow:r.u8()};const p=r.u8();s.sx=(p>>4)-7;s.sy=(p&15)-7;const e=r.u8();s.ev=(EV[e&127]||EV[0])[0];s.place=e&128?r.xy():null;s.line=r.str();shots.push(s)}return{base,shots,S:rS(r,base),note:r.str()}}
+function encode(G){const w=writer();w.u8(1);wS(w,G.base,true);w.u8(G.shots.length);for(const s of G.shots){w.u16(s.dx&65535);w.u16(s.dy&65535);w.u8(s.pow);w.u8(s.sx+7<<4|s.sy+7);w.u8(evI[s.ev]|(s.place?128:0));if(s.place)w.xy(s.place);w.str(s.line)}wS(w,G.S,false);w.str(G.note||'');wR(w,results.slice(0,10));return'g'+b64(w.a)}
+function decode(t){const r=reader(un64(t.slice(1)));if(r.u8()!==1)throw Error('version');const base=rS(r),shots=[];for(let n=r.u8();n--;){const s={dx:r.i16(),dy:r.i16(),pow:r.u8()};const p=r.u8();s.sx=(p>>4)-7;s.sy=(p&15)-7;const e=r.u8();s.ev=(EV[e&127]||EV[0])[0];s.place=e&128?r.xy():null;s.line=r.str();shots.push(s)}const D={base,shots,S:rS(r,base),note:r.str(),results:[]};if(r.more())try{D.results=rR(r)}catch{}return D}
 const linkTo=h=>(framed&&HOSTED_URL||location.href.split('#')[0])+'#'+h;
+
+/* ---------- Leaderboard: a set of finished games, merged from every link this device opens ---------- */
+let results=[],cleared=+store.get('cleared')||0;
+const fold=n=>n.trim().toLowerCase(),gameId=g=>[g.seed,g.turn,...g.w.map(fold),'/',...g.l.map(fold)].join('|');
+function merge(list){let n=0;for(const g of list){if(!(g.at>cleared)||[...g.w,...g.l].some(x=>/^player [12]$/i.test(x)))continue;const old=results.find(x=>gameId(x)===gameId(g));if(old)old.at=Math.min(old.at,g.at);else{results.push(g);n++}}
+ results.sort((a,b)=>b.at-a.at);results.length=Math.min(results.length,600);if(list.length)store.set('results',JSON.stringify(results));return n}
+try{const a=JSON.parse(store.get('results'));if(Array.isArray(a))results=a.filter(g=>g&&Array.isArray(g.w)&&Array.isArray(g.l)&&g.at)}catch{}
+const finished=S=>({seed:S.seed,turn:S.turn,at:Math.floor(Date.now()/60000),w:S.teams[S.over-1],l:S.teams[2-S.over]});
+function wR(w,list){w.u8(list.length);for(const g of list){w.u16(g.seed);w.u16(g.turn);w.u16(Math.floor(g.at/65536));w.u16(g.at%65536);w.u8(g.w.length<<4|g.l.length);[...g.w,...g.l].forEach(w.str)}}
+function rR(r){return Array.from({length:r.u8()},()=>{const g={seed:r.u16(),turn:r.u16(),at:r.u16()*65536+r.u16()},n=r.u8(),names=k=>Array.from({length:Math.min(4,k)},()=>r.str().slice(0,14)||'Someone');g.w=names(n>>4);g.l=names(n&15);g.at=Math.min(g.at,Math.floor(Date.now()/60000)+1440);return g})}
+function ranks(){const m=new Map;for(const g of results)for(const[side,k]of[[g.w,'won'],[g.l,'lost']])for(const n of side){const p=m.get(fold(n))||{name:n,won:0,lost:0};p[k]++;m.set(fold(n),p)}
+ return[...m.values()].sort((a,b)=>b.won-a.won||a.lost-b.lost||a.name.localeCompare(b.name))}
+const record=n=>{const p=ranks().find(p=>fold(p.name)===fold(n));return p?n+' '+p.won+'-'+p.lost:''};
 
 /* ---------- Sound ---------- */
 let AC,muted=store.get('mute')==='1',noise;
@@ -456,7 +494,7 @@ function frame(t){raf=requestAnimationFrame(frame);const dt=Math.min(.05,(t-last
 raf=requestAnimationFrame(frame);
 
 /* ---------- Turn flow ---------- */
-function show(id){for(const k of['home','lines','game'])$(k).hidden=k!==id;$('sheet').hidden=true;clearTimeout(bT);$('banner').replaceChildren();document.body.classList.toggle('playing',id==='game');scrollTo(0,0);if(id==='home')$('resume').hidden=!store.get('last')}
+function show(id){for(const k of['home','lines','board','game'])$(k).hidden=k!==id;$('sheet').hidden=true;clearTimeout(bT);$('banner').replaceChildren();document.body.classList.toggle('playing',id==='game');scrollTo(0,0);if(id==='home')$('resume').hidden=!store.get('last')}
 function hud(){const S=G.S;document.querySelectorAll('.side').forEach((el,t)=>{el.classList.toggle('on',S.over?S.over-1===t:S.team===t);el.firstElementChild.textContent=nameOf(S,t)+(S.teams[t].length>1?' +'+(S.teams[t].length-1):'');
   const[c,w,h]=fit(el.lastElementChild),g=myGrp(S,t);if(!g){c.font='500 13px Manrope,sans-serif';c.fillStyle=el.classList.contains('on')?'#55665f':'#b9cbc4';c.textBaseline='middle';c.fillText('Open table',0,h/2+1);return}
   const l=left(S,g);(l.length?l:[8]).forEach((i,k)=>ball(c,8+k*Math.min(19,(w-17)/6),h/2,8,i,ID,'c'+t,eyes&&{look:Math.PI/2}))});
@@ -483,7 +521,7 @@ async function shoot(){if(mode!=='aim'||pow<.04)return;mode='play';const my=run,
  const{T,ev,cont}=resolve(S,s,G.shots.filter(x=>['pot','double','streak'].includes(x.ev)).length);
  shot.ev=ev;shot.line=fillIn(pick(pack[ev]),me,them);G.shots.push(shot);
  /* saved before the balls move, so reopening the link can't undo a bad shot */
- const live=G.S;G.S=T;save();G.S=live;
+ const live=G.S;G.S=T;if(T.over)merge([finished(T)]);save();G.S=live;
  tip('');await animate(S,shot,my);if(!await land(shot,T,my))return;
  cont?startAim():endTurn()}
 function endTurn(got){mode='idle';tip('');const S=G.S,over=S.over,next=nameOf(S,S.team),last=G.shots[G.shots.length-1];
@@ -494,7 +532,7 @@ function endTurn(got){mode='idle';tip('');const S=G.S,over=S.over,next=nameOf(S,
  const copy=btn('Copy link',async()=>{try{await navigator.clipboard.writeText(box.value);msg.textContent='Copied. Paste it in the chat.'}catch{box.focus();box.select();msg.textContent='Press and hold the link above to copy it.'}},true);
  const share=!framed&&navigator.share?btn('Send to chat',()=>navigator.share({url:box.value}).catch(()=>{}),true):null;if(share)copy.className='';
  const row=el('div','','row');if(share)row.append(share);row.append(copy,over?btn('Rematch',rematch):btn('Pass the phone instead',()=>{G={base:structuredClone(G.S),S:G.S,shots:[],note:''};run++;$('sheet').hidden=true;save();startAim()}));
- sheet(over?nameOf(S,over-1)+' wins':next+' is up',[got&&G.note?el('q',G.note):null,last&&!(got&&G.note)?el('q',last.line):null,el('p',got?'That is the game.':over?'Send the link so everyone knows how it ended.':'Send this link to the chat. '+next+' sees your replay, then shoots.'),got?null:lab,got?null:note,box,row,msg])}
+ sheet(over?nameOf(S,over-1)+' wins':next+' is up',[got&&G.note?el('q',G.note):null,last&&!(got&&G.note)?el('q',last.line):null,el('p',got?'That is the game.':over?'Send the link so everyone knows how it ended.':'Send this link to the chat. '+next+' sees your replay, then shoots.'),over?el('p',[...S.teams[0],...S.teams[1]].map(record).filter(Boolean).join(', '),'hint'):null,got?null:lab,got?null:note,box,row,msg])}
 function rematch(){const S=G.S;run++;G={shots:[],note:''};G.base=newGame(S.teams[1],S.teams[0],S.chaos);G.S=structuredClone(G.base);save();show('game');startAim()}
 
 async function replay(D){const my=++run;G={base:D.base,S:structuredClone(D.base),shots:D.shots,note:D.note};mode='watch';$('sheet').hidden=true;let S=structuredClone(D.base),streak=0;
@@ -506,6 +544,7 @@ function arrive(D){const S=D.S;hud();mode='idle';if(S.over){G=D;endTurn(true);re
  const tw=TW[twistOf(S)],next=nameOf(S,S.team);
  sheet('Your shot, '+next,[D.note?el('q',D.note):null,el('p',(S.hand?'They fouled, so you can put the cue ball anywhere. ':'')+(tw?'This turn: '+tw[0].toLowerCase()+', '+tw[1]+'.':'')),btn('Take my shot',()=>{run++;$('sheet').hidden=true;G={base:structuredClone(S),S:structuredClone(S),shots:[],note:''};save();startAim()},true),btn('Watch again',()=>replay(D))])}
 function openGame(h){let D;try{D=decode(h)}catch{return false}
+ merge(D.results);if(D.S.over&&!results.some(g=>gameId(g)===gameId(finished(D.S))))merge([finished(D.S)]);
  run++;sim=null;$('banner').replaceChildren();
  /* already played this turn on this device? pick up from there */
  const mine=store.get('t'+D.S.seed+'-'+D.S.turn);let M=null;if(mine&&mine!==h)try{M=decode(mine)}catch{}
@@ -537,7 +576,7 @@ tb.onkeydown=e=>{if(mode!=='aim')return;const k=e.key,f=e.shiftKey?.002:.015;if(
 function leave(){run++;sim=null;mode='idle';clearTimeout(bT);$('banner').replaceChildren();show('home')}
 $('menu').onclick=()=>{const S=G.S,mine=mode==='aim',done=S.over,hide=()=>{$('sheet').hidden=true};
  sheet('Game menu',[btn('Keep playing',hide,true),btn('Save and leave',leave),
-  mine?btn('Concede to '+nameOf(S,1-S.team),b=>arm(b,'Tap again to concede',()=>{run++;mode='idle';G.S={...G.S,over:2-S.team,hand:false};G.note='I give up.';save();hud();endTurn()}),0):null,
+  mine?btn('Concede to '+nameOf(S,1-S.team),b=>arm(b,'Tap again to concede',()=>{run++;mode='idle';G.S={...G.S,over:2-S.team,hand:false};G.note='I give up.';merge([finished(G.S)]);save();hud();endTurn()}),0):null,
   btn('Quit this game',b=>arm(b,'Tap again to quit for good',()=>{store.set('last','');leave()}))]);
  $('card').lastElementChild.classList.add('stop')};
 /* second tap confirms */
@@ -551,7 +590,7 @@ $('cloths').replaceChildren(...Object.entries(CLOTH).map(([k,[n,hi]])=>{const l=
 for(const i of document.querySelectorAll('[name=balls]')){i.checked=(i.value==='eyes')===eyes;i.onchange=()=>{eyes=i.value==='eyes';store.set('balls',i.value)}}
 $('newgame').onsubmit=e=>{e.preventDefault();wake();const a=names($('t1').value,'Player 1'),b=names($('t2').value,'Player 2');store.set('me',$('t1').value);run++;const S=newGame(a,b,$('chaos').checked);G={base:S,S:structuredClone(S),shots:[],note:''};save();show('game');startAim()};
 $('resume').onclick=()=>{wake();resumeLast(store.get('last'))};
-const readLink=t=>{const m=/#?([gp][A-Za-z0-9-]{20,})\s*$/.exec(t.trim().split('#').pop());return m&&m[1]};
+const readLink=t=>{const m=/#?([gpb][A-Za-z0-9-]{6,})\s*$/.exec(t.trim().split('#').pop());return m&&m[1]};
 $('openLink').onclick=()=>{wake();const h=readLink($('link').value);$('linkErr').textContent=h&&route(h)?'':'That link looks cut off. Copy the whole thing and try again.'};
 
 /* ---------- Trash talk editor ---------- */
@@ -565,13 +604,20 @@ let sure=0;$('packReset').onclick=e=>{const b=e.currentTarget;if(!sure){b.textCo
 function openPack(h){let p;try{p=cleanPack(JSON.parse(td.decode(un64(h.slice(1)))))}catch{return false}show('home');
  sheet('New trash talk',[el('p','A friend sent you their lines, for example:'),el('q',pick(p.miss)),el('p','Using them replaces yours.'),btn('Use these',()=>{pack=p;store.set('lines',JSON.stringify(p));paintLines();show('lines')},true),btn('Keep mine',()=>{$('sheet').hidden=true})]);return true}
 
-function route(h){return h[0]==='g'?openGame(h):h[0]==='p'?openPack(h):false}
+function paintBoard(){const p=ranks(),b=$('ranks').tBodies[0];$('ranks').hidden=$('recent').hidden=!p.length;$('noGames').hidden=!!p.length;$('boardCopy').disabled=$('boardClear').disabled=!p.length;$('boardMsg').textContent='';
+ b.replaceChildren(...p.map((q,i)=>{const t=el('tr','',i?'':'first');const same=p.findIndex(x=>x.won===q.won&&x.lost===q.lost)+1;t.append(...[same,q.name,q.won,q.lost,Math.round(q.won/(q.won+q.lost)*100)+'%'].map(v=>el('td',String(v))));return t}));
+ $('recent').lastElementChild.replaceChildren(...results.slice(0,8).map(g=>{const li=el('li'),t=el('time',new Date(g.at*60000).toLocaleDateString(undefined,{month:'short',day:'numeric'}));li.append(el('span',g.w.join(' & ')+' beat '+g.l.join(' & ')),t);return li}))}
+$('toBoard').onclick=()=>{paintBoard();show('board')};$('fromBoard').onclick=()=>show('home');
+$('boardCopy').onclick=async()=>{const w=writer();wR(w,results.slice(0,60));const t=linkTo('b'+b64(w.a));try{await navigator.clipboard.writeText(t);$('boardMsg').textContent='Copied. Anyone who opens it adds these results to their board.'}catch{$('boardMsg').textContent='Copying is blocked here. Try from Safari or Chrome.'}};
+$('boardClear').onclick=e=>arm(e.currentTarget,'Tap again to clear it',()=>{cleared=Math.floor(Date.now()/60000);store.set('cleared',cleared);results=[];store.set('results','[]');paintBoard()});
+function openBoard(h){let n;try{n=merge(rR(reader(un64(h.slice(1)))))}catch{return false}paintBoard();show('board');$('boardMsg').textContent=n?n+(n===1?' new result':' new results')+' added.':'You already had all of these.';return true}
+function route(h){return h[0]==='g'?openGame(h):h[0]==='p'?openPack(h):h[0]==='b'?openBoard(h):false}
 function fromHash(){const h=readLink(location.hash);return h?route(h)||(show('home'),$('linkErr').textContent='That link looks cut off. Ask for it again.',true):false}
 addEventListener('hashchange',fromHash);
 const boot=d=>{if(fromHash())return;show('home');if(d?.playing&&store.get('last'))resumeLast(store.get('last'))};
 window.claude?.hot?.snapshot(()=>({playing:!$('game').hidden}));
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
-window.__pool={roll,mkSim,step,resolve,newGame,encode,decode,get G(){return G},get mode(){return mode},set aim(v){aim=v},setPow,shoot};
+window.__pool={roll,merge,finished,mkSim,step,resolve,newGame,encode,decode,get G(){return G},get mode(){return mode},set aim(v){aim=v},setPow,shoot};
 }
 </script>
 </body>
