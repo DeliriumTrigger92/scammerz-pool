@@ -174,6 +174,9 @@ fieldset{border:0;margin:0;padding:0}
 #dot{position:absolute;width:12px;height:12px;border-radius:50%;background:var(--red);left:50%;top:50%;margin:-6px}
 #tip{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:max-content;max-width:82%;font-size:15px;font-weight:700;line-height:1.35;text-align:center;text-wrap:balance;background:#0b241ee6;border-radius:14px;padding:10px 16px;pointer-events:none;transition:opacity .35s}
 #tip.off{opacity:0}
+#watchbar{position:absolute;left:50%;bottom:9%;transform:translateX(-50%);display:flex;gap:8px}
+#watchbar button{display:flex;align-items:center;gap:8px;min-height:44px;padding:8px 18px;border:1px solid #ffffff40;border-radius:99px;background:#0b241ee6;color:#fff}
+#watchbar [aria-pressed=true]{background:#ffd98a;border-color:#ffd98a;color:#10231e}
 #dial{flex:1;height:42px;border-radius:12px;border:1px solid #ffffff2e;touch-action:none;cursor:ew-resize;position:relative;overflow:hidden;background:linear-gradient(90deg,#061712,#0000 22% 78%,#061712),repeating-linear-gradient(90deg,#ffffff59 0 2px,#0000 2px 12px) var(--x,0) 0,#12352c}
 #dial::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;border-radius:2px;background:#ffd98a}
 /* short, wide windows: controls move beside the table so it can use the full height */
@@ -206,7 +209,7 @@ fieldset{border:0;margin:0;padding:0}
     <button id="mute" aria-label="Sound"><svg width="22" height="20" viewBox="0 0 22 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7v6h4l5 4V3L6 7z" fill="currentColor"/><path id="waves" d="M15 7q2 3 0 6M18 4q4 6 0 12"/><path id="cross" d="m15 7 5 6m0-6-5 6"/></svg></button>
   </div>
   <div id="stage">
-    <div id="tablebox"><canvas id="felt" aria-hidden="true"></canvas><canvas id="table" tabindex="0" aria-label="Pool table. Arrow keys aim and set power, space shoots."></canvas><div id="twist" aria-live="polite"></div><p id="tip" class="off" role="status"></p></div>
+    <div id="tablebox"><canvas id="felt" aria-hidden="true"></canvas><canvas id="table" tabindex="0" aria-label="Pool table. Arrow keys aim and set power, space shoots."></canvas><div id="twist" aria-live="polite"></div><p id="tip" class="off" role="status"></p><div id="watchbar" hidden><button id="fast" aria-pressed="false"><svg width="18" height="14" viewBox="0 0 18 14" fill="currentColor" aria-hidden="true"><path d="M1 1v12l8-6zM9 1v12l8-6z"/></svg>Fast</button><button id="skip">Skip<svg width="15" height="14" viewBox="0 0 15 14" fill="currentColor" aria-hidden="true"><path d="M1 1v12l9-6zM11 1h3v12h-3z"/></svg></button></div></div>
     <div id="power" role="slider" aria-label="Shot power" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="fill"></div><div id="stick"></div><span>Pull<br>down</span></div>
   </div>
   <div id="bar"><div id="spin" role="img" aria-label="Spin: drag the dot to where the cue hits"><div id="dot"></div></div><div id="dial" role="slider" tabindex="0" aria-label="Fine aim" aria-valuetext="Drag left or right to nudge the aim"></div></div>
@@ -601,9 +604,9 @@ let raf=0;
 function frame(t){raf=requestAnimationFrame(frame);const dt=Math.min(.05,(t-lastT)/1000||0);lastT=t;
  if(!$('home').hidden){if(document.fonts)drawHero(t);return}if($('game').hidden||!G)return;
  if(mode==='aim')aim+=(aimT-aim)*(1-Math.exp(-dt*20));
- if(stroke){stroke.t+=dt*(skipping?4:1);if(stroke.t>stroke.back+.07){const f=stroke.go;stroke=null;f()}}
+ if(stroke){stroke.t+=dt*(skipping&&mode==='watch'?5:1);if(stroke.t>stroke.back+.07){const f=stroke.go;stroke=null;f()}}
  if(sim){let rate=1;
-  if(skipping)rate=6;acc+=dt*rate;
+  if(skipping&&mode==='watch')rate=6;acc+=dt*rate;
   while(sim&&acc>=sim.dt){acc-=sim.dt;step(sim);sim.ev.forEach(onSimEvent);sim.ev.length=0;if(sim.done){const f=simEnd;sim=null;simEnd=null;acc=0;f()}}}
  shake*=.9;const age=(a,k=1)=>{for(let i=a.length;i--;)if((a[i].life-=dt*k)<=0)a.splice(i,1)};
  for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.a+=dt*6}age(parts);age(splats);age(bubbles);age(sinks,1.8);
@@ -630,7 +633,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let run=0; /* bumps whenever the player leaves, so stale animations stop */
 function animate(S,shot,my){G.S=S;place=null;hud();if(shot.place)S.pos[0]=shot.place;setAim(Math.atan2(shot.dy,shot.dx));
  return new Promise(res=>{stroke={p:shot.pow/255,t:0,back:mode==='watch'?.6:.001,go(){if(my!==run)return;sim=mkSim(S,shot);acc=0;hiss(.05,.25+shot.pow/600,1800);tone(420,0,.05,.12+shot.pow/1500,'triangle',180);simEnd=()=>{if(my===run)res()}}}})}
-async function land(shot,T,my){const later=T;G.S={...G.S,pos:later.pos};effects(shot.ev,shot.line);await banner(shot.line,shot.ev);if(my!==run)return false;G.S=later;hud();return true}
+async function land(shot,T,my){const later=T;G.S={...G.S,pos:later.pos};effects(shot.ev,shot.line);await banner(shot.line,shot.ev,skipping&&mode==='watch'?1100:2100);if(my!==run)return false;G.S=later;hud();return true}
 
 /* run one throwaway break and draw every expression ahead of time, so the first real shot starts without a hitch */
 let warmed=false;function warm(){if(warmed)return;warmed=true;setTimeout(()=>{for(const i of[1,8])for(const f of[false,true])for(let d=0;d<8;d++)decal(i,f,d);const S=newGame(['a'],['b'],false),q=mkSim(S,{dx:40,dy:-30000,pow:255,sx:0,sy:0,place:null});while(!q.done)step(q);const todo=[...new Set(Object.values(JOKES).flat())].filter(k=>k!=='unhinged'),next=()=>{const k=todo.pop();if(k&&!sim){rendered(k);setTimeout(next,60)}};setTimeout(next,300)},250)}
@@ -659,15 +662,23 @@ function endTurn(got){mode='idle';tip('');const S=G.S,over=S.over,next=nameOf(S,
  sheet(over?nameOf(S,over-1)+' wins':next+' is up',[got&&G.note?el('q',G.note):null,last&&!(got&&G.note)?el('q',last.line):null,el('p',got?'That is the game.':over?'Send the link so everyone knows how it ended.':'Send this link to the chat. '+next+' sees your replay, then shoots.'),over?el('p',[...S.teams[0],...S.teams[1]].map(record).filter(Boolean).join(', '),'hint'):null,got?null:lab,got?null:note,box,row,msg])}
 function rematch(){const S=G.S;run++;G={shots:[],note:''};G.base=newGame(S.teams[1],S.teams[0],S.chaos);G.S=structuredClone(G.base);save();show('game');startAim()}
 
-async function replay(D){const my=++run;G={base:D.base,S:structuredClone(D.base),shots:D.shots,note:D.note};mode='watch';$('sheet').hidden=true;let S=structuredClone(D.base),streak=0;
+let watching=null;
+/* replay controls: fast forward is remembered, skip jumps to where the turn ended */
+const setFast=(v,keep)=>{skipping=v;if(keep)store.set('fast',v?'1':'0');$('fast').setAttribute('aria-pressed',v)};
+const watch=D=>{watching=D;$('watchbar').hidden=!D};
+setFast(store.get('fast')==='1');
+$('fast').onclick=()=>setFast(!skipping,true);$('skip').onclick=()=>skipTo(watching);
+function skipTo(D){if(!D)return;run++;sim=null;stroke=null;place=null;shake=0;clearTimeout(bT);$('banner').replaceChildren();try{playing?.stop()}catch{}if(canTalk)speechSynthesis.cancel();G={base:D.base,S:structuredClone(D.S),shots:D.shots,note:D.note};tip('');arrive(D,true)}
+async function replay(D){const my=++run;setFast(store.get('fast')==='1');watch(D);G={base:D.base,S:structuredClone(D.base),shots:D.shots,note:D.note};mode='watch';$('sheet').hidden=true;let S=structuredClone(D.base),streak=0;
  const who=nameOf(S,S.team);
- for(let i=0;i<D.shots.length;i++){const shot=D.shots[i];tip(who+"'s shot"+(D.shots.length>1?' '+(i+1)+' of '+D.shots.length:'')+'. Tap the table to speed up.');await animate(structuredClone(S),shot,my);if(my!==run)return;skipping=false;
+ for(let i=0;i<D.shots.length;i++){const shot=D.shots[i];tip(who+"'s shot"+(D.shots.length>1?' '+(i+1)+' of '+D.shots.length:'')+'.',1500);await animate(structuredClone(S),shot,my);if(my!==run)return;
   const s=mkSim(S,shot);while(!s.done)step(s);S=i===D.shots.length-1?structuredClone(D.S):resolve(S,s,streak++).T;if(!await land(shot,S,my))return;await wait(250);if(my!==run)return}
  G.S=structuredClone(D.S);arrive(D)}
-function arrive(D){const S=D.S;hud();mode='idle';if(S.over){G=D;endTurn(true);return}
+function arrive(D,skipped){watch(null);const S=D.S;hud();mode='idle';if(S.over){G=D;endTurn(true);return}
  const tw=TW[twistOf(S)],next=nameOf(S,S.team);
- sheet('Your shot, '+next,[D.note?el('q',D.note):null,el('p',(S.hand?'They fouled, so you can put the cue ball anywhere. ':'')+(tw?'This turn: '+tw[0].toLowerCase()+', '+tw[1]+'.':'')),btn('Take my shot',()=>{run++;$('sheet').hidden=true;G={base:structuredClone(S),S:structuredClone(S),shots:[],note:''};save();startAim()},true),btn('Watch again',()=>replay(D))])}
-function openGame(h){let D;try{D=decode(h)}catch{return false}
+ const end=D.shots[D.shots.length-1];
+ sheet('Your shot, '+next,[skipped&&end?el('q',end.line):null,D.note?el('q',D.note):null,el('p',(S.hand?'They fouled, so you can put the cue ball anywhere. ':'')+(tw?'This turn: '+tw[0].toLowerCase()+', '+tw[1]+'.':'')),btn('Take my shot',()=>{run++;$('sheet').hidden=true;G={base:structuredClone(S),S:structuredClone(S),shots:[],note:''};save();startAim()},true),btn('Watch again',()=>replay(D))])}
+function openGame(h){watch(null);let D;try{D=decode(h)}catch{return false}
  merge(D.results);if(D.S.over&&!results.some(g=>gameId(g)===gameId(finished(D.S))))merge([finished(D.S)]);
  run++;sim=null;stroke=null;$('banner').replaceChildren();
  /* already played this turn on this device? pick up from there */
@@ -677,13 +688,13 @@ function openGame(h){let D;try{D=decode(h)}catch{return false}
  G={base:D.base,S:structuredClone(D.base),shots:D.shots,note:D.note};hud();
  if(!D.shots.length){G.shots=[];if(D.S.over){G=D;endTurn(true)}else startAim();return true}
  const who=nameOf(D.base,D.base.team);
- sheet(who+' took a shot',[el('p',D.S.over?'And that was the game. See how it ended.':'Watch what happened, then it is '+nameOf(D.S,D.S.team)+"'s turn."),btn('Watch it',()=>replay(D),true)]);return true}
+ sheet(who+' took a shot',[el('p',D.S.over?'And that was the game. See how it ended.':'Watch what happened, then it is '+nameOf(D.S,D.S.team)+"'s turn."),btn('Watch it',()=>replay(D),true),btn(D.S.over?'Skip to the end':'Skip to my shot',()=>skipTo(D))]);return true}
 function resumeLast(h){let D;try{D=decode(h)}catch{return}run++;show('game');G=D;sim=null;hud();if(D.S.over||D.S.turn!==D.base.turn)endTurn();else startAim()}
 
 /* ---------- Controls ---------- */
 const tb=$('table'),toTable=e=>{const r=tb.getBoundingClientRect();return[(e.clientX-r.left-view.ox)/view.s,(e.clientY-r.top-view.oy)/view.s]};
 let drag=null;
-tb.onpointerdown=e=>{wake();if(mode==='watch'){skipping=true;return}if(mode!=='aim')return;try{tb.setPointerCapture(e.pointerId)}catch{}const p=toTable(e),q=cueAt();drag={move:G.S.hand&&Math.hypot(p[0]-q[0],p[1]-q[1])<10,a:Math.atan2(p[1]-q[1],p[0]-q[0]),p,moved:false,at:e.timeStamp,x:e.clientX,y:e.clientY}};
+tb.onpointerdown=e=>{wake();if(mode==='watch'){setFast(true);return}if(mode!=='aim')return;try{tb.setPointerCapture(e.pointerId)}catch{}const p=toTable(e),q=cueAt();drag={move:G.S.hand&&Math.hypot(p[0]-q[0],p[1]-q[1])<10,a:Math.atan2(p[1]-q[1],p[0]-q[0]),p,moved:false,at:e.timeStamp,x:e.clientX,y:e.clientY}};
 tb.onpointermove=e=>{if(!drag||mode!=='aim')return;const p=toTable(e),q=cueAt();if(Math.hypot(p[0]-drag.p[0],p[1]-drag.p[1])>1.2)drag.moved=true;
  if(drag.move){const x=Math.max(R+.2,Math.min(W-R-.2,p[0])),y=Math.max(G.S.brk?150:R+.2,Math.min(H-R-.2,p[1]));if(G.S.pos.every((b,i)=>!i||!b||Math.hypot(b[0]-x,b[1]-y)>2*R+.15)&&PK.every(k=>Math.hypot(k[0]-x,k[1]-y)>10))place=[x,y];return}
  const a=Math.atan2(p[1]-q[1],p[0]-q[0]);if(drag.moved){/* slow drags turn the line finely, quick ones swing it; a finger near the cue ball never whips it round */
@@ -704,7 +715,7 @@ function setSpin(x,y){const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}spin=[Math.round
 const sp=$('spin'),spinTo=e=>{const r=sp.getBoundingClientRect();setSpin((e.clientX-r.left-r.width/2)/15,(e.clientY-r.top-r.height/2)/15)};
 sp.onpointerdown=e=>{if(mode!=='aim')return;try{sp.setPointerCapture(e.pointerId)}catch{}spinTo(e)};sp.onpointermove=e=>{if(e.buttons&&mode==='aim')spinTo(e)};sp.ondblclick=()=>setSpin(0,0);
 tb.onkeydown=e=>{if(mode!=='aim')return;const k=e.key,f=e.shiftKey?.001:.01;if(k==='ArrowLeft')aimT-=f;else if(k==='ArrowRight')aimT+=f;else if(k==='ArrowDown')setPow(pow+.05);else if(k==='ArrowUp')setPow(pow-.05);else if(k===' '){wake();shoot()}else return;e.preventDefault()};
-function leave(){run++;sim=null;stroke=null;mode='idle';clearTimeout(bT);$('banner').replaceChildren();show('home')}
+function leave(){watch(null);run++;sim=null;stroke=null;mode='idle';clearTimeout(bT);$('banner').replaceChildren();show('home')}
 $('menu').onclick=()=>{const S=G.S,mine=mode==='aim',done=S.over,hide=()=>{$('sheet').hidden=true};
  sheet('Game menu',[btn('Keep playing',hide,true),btn('Save and leave',leave),
   mine?btn('Concede to '+nameOf(S,1-S.team),b=>arm(b,'Tap again to concede',()=>{run++;mode='idle';G.S={...G.S,over:2-S.team,hand:false};G.note='I give up.';merge([finished(G.S)]);save();hud();endTurn()}),0):null,
