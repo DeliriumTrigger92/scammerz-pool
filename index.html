@@ -239,48 +239,53 @@ function newGame(a,b,chaos){
  const sh=a=>{for(let i=a.length;i>1;){const j=r()*i--|0;[a[i],a[j]]=[a[j],a[i]]}return a};sh(sol);sh(str);
  const order=Array(15).fill(0);order[4]=8;order[10]=sol.pop();order[14]=str.pop();
  const rest=sh([...sol,...str]);for(let i=0;i<15;i++)if(!order[i])order[i]=rest.pop();
- let k=0;for(let row=0;row<5;row++)for(let c=0;c<=row;c++)pos[order[k++]]=snap([50+(c-row/2)*(2*R+.12)+(r()-.5)*.08,52-row*(R*1.7321+.12)+(r()-.5)*.08]);
+ let k=0;for(let row=0;row<5;row++)for(let c=0;c<=row;c++)pos[order[k++]]=snap([50+(c-row/2)*(2*R+.05)+(r()-.5)*.08,52-row*(R*1.7321+.05)+(r()-.5)*.08]);
  pos[0]=snap([50,150]);
  return{seed,chaos,teams:[a,b],tp:[0,0],turn:0,team:0,grp:0,hand:true,brk:true,over:0,pos}}
 
 /* Fixed-step physics using only + - * / and sqrt, so every phone replays the same shot. */
-const DT=1/240;
+/* Links made before the faster table carry shots marked old; those replay under the old numbers. */
+const PH={slide:170,roll:17,drag:.06,rail:.84,ball:.98,brk:1.3};
 function mkSim(S,shot){
  const tw=twistOf(S),k=tw===3?1.35:tw===4?.82:1,pos=S.pos.slice();if(shot.place)pos[0]=shot.place;
- const b=pos.map((p,i)=>({i,x:p?p[0]:0,y:p?p[1]:0,vx:0,vy:0,on:!!p}));
- const m=Math.sqrt(shot.dx*shot.dx+shot.dy*shot.dy)||1,ux=shot.dx/m,uy=shot.dy/m,v=25+shot.pow/255*345;
- b[0].vx=ux*v;b[0].vy=uy*v;
+ const b=pos.map((p,i)=>({i,x:p?p[0]:0,y:p?p[1]:0,vx:0,vy:0,wx:0,wy:0,rx:0,ry:0,on:!!p}));
+ const m=Math.sqrt(shot.dx*shot.dx+shot.dy*shot.dy)||1,ux=shot.dx/m,uy=shot.dy/m,old=!!shot.old,p=shot.pow/255,v=old?25+p*345:(16+p*300+p*p*500)*(S.brk?PH.brk:1);
+ b[0].vx=ux*v;b[0].vy=uy*v;b[0].wx=ux*v*shot.sy/7;b[0].wy=uy*v*shot.sy/7;
  if(tw===7){const r=rng(S.seed+S.turn*977);for(const q of b)if(q.i&&q.on){q.vx=(r()-.5)*70;q.vy=(r()-.5)*70}}
- return{b,ux,uy,sx:shot.sx/7,sy:shot.sy/7,f:tw===1?.42:1,e:tw===2?1.1:.8,c:8*k,s:6.4*k,first:0,potted:[],jaw:false,n:0,ev:[],done:false}}
+ return{b,ux,uy,sx:shot.sx/7,sy:shot.sy/7,old,dt:old?1/240:1/480,f:tw===1?(old?.42:.6):1,e:old?(tw===2?1.1:.8):tw===2?1.04:PH.rail,c:8*k,s:6.4*k,first:0,potted:[],jaw:false,n:0,ev:[],done:false}}
 function pocketsOf(s){return[[0,0],[W,0],[0,H],[W,H],[-2,H/2],[W+2,H/2]]}
 const PK=pocketsOf();
 function step(s){
- const{b,c}=s,sd=s.s;s.n++;let moving=false;
+ const{b,c,old,dt}=s,sd=s.s;s.n++;let moving=false;
  const jaws=s.jaws||(s.jaws=[[c,0],[0,c],[W-c,0],[W,c],[c,H],[0,H-c],[W-c,H],[W,H-c],[0,H/2-sd],[0,H/2+sd],[W,H/2-sd],[W,H/2+sd]]);
  for(const q of b){if(!q.on)continue;
   const v=Math.sqrt(q.vx*q.vx+q.vy*q.vy);
-  if(v){const nv=v-(20+.42*v)*s.f*DT;if(nv<=.6){q.vx=q.vy=0}else{q.vx*=nv/v;q.vy*=nv/v;moving=true}}
-  q.x+=q.vx*DT;q.y+=q.vy*DT;
+  if(old){if(v){const nv=v-(20+.42*v)*s.f*dt;if(nv<=.6){q.vx=q.vy=0}else{q.vx*=nv/v;q.vy*=nv/v;moving=true}}q.wx=q.vx;q.wy=q.vy}
+  else{/* w is the speed of the ball's surface: cloth friction drags v and w together (sliding), then the ball rolls */
+   const sx=q.vx-q.wx,sy=q.vy-q.wy,sl=Math.sqrt(sx*sx+sy*sy);
+   if(sl>0){const a=PH.slide*s.f*dt;if(sl<=3.5*a){q.vx-=sx*2/7;q.vy-=sy*2/7;q.wx=q.vx;q.wy=q.vy}else{q.vx-=sx/sl*a;q.vy-=sy/sl*a;q.wx+=sx/sl*a*2.5;q.wy+=sy/sl*a*2.5}moving=true}
+   else if(v){const nv=v-(PH.roll+PH.drag*v)*s.f*dt;if(nv<=1){q.vx=q.vy=q.wx=q.wy=0}else{q.vx*=nv/v;q.vy*=nv/v;q.wx=q.vx;q.wy=q.vy;moving=true}}}
+  q.x+=q.vx*dt;q.y+=q.vy*dt;q.rx+=q.wx*dt;q.ry+=q.wy*dt;
   for(let p=0;p<6;p++){const dx=q.x-PK[p][0],dy=q.y-PK[p][1],rr=p<4?c*.56:sd*.68;
    if(dx*dx+dy*dy<rr*rr||(q.x<-.8||q.x>W+.8||q.y<-.8||q.y>H+.8)&&dx*dx+dy*dy<400){q.on=false;s.potted.push(q.i);s.ev.push({t:'pot',i:q.i,p,x:q.x,y:q.y,v});break}}
   if(!q.on)continue;
-  const rail=(n,sg)=>{const o=n==='x'?'vy':'vx',vn=n==='x'?'vx':'vy',a=Math.abs(q[vn]);q[vn]=sg*a*s.e;
+  const rail=(n,sg)=>{const o=n==='x'?'vy':'vx',vn=n==='x'?'vx':'vy',a=Math.abs(q[vn]);q[vn]=sg*a*s.e;if(!old){const wn=vn==='vx'?'wx':'wy';q[wn]=sg*Math.abs(q[wn])*.35;q[o]*=.97}
    if(q.i===0&&s.sx){q[o]+=s.sx*a*.45*((n==='x')===(sg>0)?-1:1);s.sx*=.5}
    if(a>8)s.ev.push({t:'rail',v:a})};
   if(q.y>c&&q.y<H-c&&(q.y<H/2-sd||q.y>H/2+sd)){if(q.x<R&&q.vx<0){q.x=R;rail('x',1)}else if(q.x>W-R&&q.vx>0){q.x=W-R;rail('x',-1)}}
   if(q.x>c&&q.x<W-c){if(q.y<R&&q.vy<0){q.y=R;rail('y',1)}else if(q.y>H-R&&q.vy>0){q.y=H-R;rail('y',-1)}}
   for(const j of jaws){const dx=q.x-j[0],dy=q.y-j[1],d2=dx*dx+dy*dy;
    if(d2<R*R&&d2>0){const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,vn=q.vx*nx+q.vy*ny;q.x=j[0]+nx*R;q.y=j[1]+ny*R;
-    if(vn<0){q.vx-=1.7*vn*nx;q.vy-=1.7*vn*ny;if(q.i&&vn<-3)s.jaw=true;if(vn<-8)s.ev.push({t:'rail',v:-vn})}}}
+    if(vn<0){q.vx-=(old?1.7:1.62)*vn*nx;q.vy-=(old?1.7:1.62)*vn*ny;if(q.i&&vn<-3)s.jaw=true;if(vn<-8)s.ev.push({t:'rail',v:-vn})}}}
  }
- for(let i=0;i<16;i++){const p=b[i];if(!p.on)continue;for(let j=i+1;j<16;j++){const q=b[j];if(!q.on)continue;
+ for(let pass=old?1:3;pass--;)for(let i=0;i<16;i++){const p=b[i];if(!p.on)continue;for(let j=i+1;j<16;j++){const q=b[j];if(!q.on)continue;
   const dx=q.x-p.x,dy=q.y-p.y,d2=dx*dx+dy*dy;if(d2>=4*R*R||d2===0)continue;
   const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,o=(2*R-d)/2;p.x-=nx*o;p.y-=ny*o;q.x+=nx*o;q.y+=ny*o;
   const vn=(p.vx-q.vx)*nx+(p.vy-q.vy)*ny;if(vn<=0)continue;
-  const sp=Math.sqrt(p.vx*p.vx+p.vy*p.vy),im=vn*.975;p.vx-=im*nx;p.vy-=im*ny;q.vx+=im*nx;q.vy+=im*ny;moving=true;
-  if(i===0&&!s.first){s.first=j;p.vx+=s.ux*sp*s.sy*.5;p.vy+=s.uy*sp*s.sy*.5}
+  const sp=Math.sqrt(p.vx*p.vx+p.vy*p.vy),im=vn*(old?.975:(1+PH.ball)/2);p.vx-=im*nx;p.vy-=im*ny;q.vx+=im*nx;q.vy+=im*ny;moving=true;
+  if(i===0&&!s.first){s.first=j;if(old){p.vx+=s.ux*sp*s.sy*.5;p.vy+=s.uy*sp*s.sy*.5}}
   if(vn>3)s.ev.push({t:'hit',v:vn,i:j,x:(p.x+q.x)/2,y:(p.y+q.y)/2})}}
- if(!moving||s.n>7200)s.done=true}
+ if(!moving||s.n*dt>30)s.done=true}
 function freeSpot(pos,x,y){const ok=(x,y)=>pos.every((p,i)=>!i||!p||(p[0]-x)*(p[0]-x)+(p[1]-y)*(p[1]-y)>4.2*R*R);
  for(let d=0;d<90;d+=1.5)for(const[a,b]of[[0,-1],[0,1],[1,0],[-1,0]]){const X=x+a*d,Y=y+b*d;if(X>8&&X<W-8&&Y>8&&Y<H-8&&ok(X,Y))return snap([X,Y])}return snap([x,y])}
 function resolve(S,s,streak){
@@ -308,8 +313,8 @@ function wS(w,S,names){w.u8(S.chaos|S.team<<1|S.grp<<2|S.hand<<4|S.brk<<5|S.over
 function rS(r,from){const f=r.u8(),S={chaos:!!(f&1),team:f>>1&1,grp:Math.min(2,f>>2&3),hand:!!(f&16),brk:!!(f&32),over:Math.min(2,f>>6),turn:r.u16()};const t=r.u8();S.tp=[t>>4,t&15];
  if(from){S.seed=from.seed;S.teams=from.teams}else{S.seed=r.u16();S.teams=[0,1].map(()=>{const n=r.u8();if(!n||n>4)throw Error('names');return Array.from({length:n},()=>r.str().slice(0,14)||'Someone')})}
  S.pos=Array.from({length:16},()=>r.xy());if(!S.pos[0]&&!S.over)throw Error('cue');return S}
-function encode(G){const w=writer();w.u8(1);wS(w,G.base,true);w.u8(G.shots.length);for(const s of G.shots){w.u16(s.dx&65535);w.u16(s.dy&65535);w.u8(s.pow);w.u8(s.sx+7<<4|s.sy+7);w.u8(evI[s.ev]|(s.place?128:0));if(s.place)w.xy(s.place);w.str(s.line)}wS(w,G.S,false);w.str(G.note||'');wR(w,results.slice(0,10));return'g'+b64(w.a)}
-function decode(t){const r=reader(un64(t.slice(1)));if(r.u8()!==1)throw Error('version');const base=rS(r),shots=[];for(let n=r.u8();n--;){const s={dx:r.i16(),dy:r.i16(),pow:r.u8()};const p=r.u8();s.sx=(p>>4)-7;s.sy=(p&15)-7;const e=r.u8();s.ev=(EV[e&127]||EV[0])[0];s.place=e&128?r.xy():null;s.line=r.str();shots.push(s)}const D={base,shots,S:rS(r,base),note:r.str(),results:[]};if(r.more())try{D.results=rR(r)}catch{}return D}
+function encode(G){const w=writer();w.u8(1);wS(w,G.base,true);w.u8(G.shots.length);for(const s of G.shots){w.u16(s.dx&65535);w.u16(s.dy&65535);w.u8(s.pow);w.u8(s.sx+7<<4|s.sy+7);w.u8(evI[s.ev]|(s.old?0:64)|(s.place?128:0));if(s.place)w.xy(s.place);w.str(s.line)}wS(w,G.S,false);w.str(G.note||'');wR(w,results.slice(0,10));return'g'+b64(w.a)}
+function decode(t){const r=reader(un64(t.slice(1)));if(r.u8()!==1)throw Error('version');const base=rS(r),shots=[];for(let n=r.u8();n--;){const s={dx:r.i16(),dy:r.i16(),pow:r.u8()};const p=r.u8();s.sx=(p>>4)-7;s.sy=(p&15)-7;const e=r.u8();s.ev=(EV[e&63]||EV[0])[0];if(!(e&64))s.old=true;s.place=e&128?r.xy():null;s.line=r.str();shots.push(s)}const D={base,shots,S:rS(r,base),note:r.str(),results:[]};if(r.more())try{D.results=rR(r)}catch{}return D}
 const linkTo=h=>(framed&&HOSTED_URL||location.href.split('#')[0])+'#'+h;
 
 /* ---------- Leaderboard: a set of finished games, merged from every link this device opens ---------- */
@@ -438,7 +443,7 @@ function drawHero(t){
 
 /* ---------- Table view ---------- */
 let G=null,mode='idle',sim=null,simEnd=null,aim=-Math.PI/2,pow=0,spin=[0,0],place=null,parts=[],splats=[],bubbles=[],sinks=[],shake=0,view={s:1,ox:0,oy:0},acc=0,lastT=0,skipping=false;
-let turnM=Array.from({length:16},(_,i)=>resting(i)),lastXY=Array(16).fill(null);
+let turnM=Array.from({length:16},(_,i)=>resting(i)),stroke=null;
 const cueAt=()=>place||G.S.pos[0];
 const scale=S=>({3:1.35,4:.82})[twistOf(S)]||1;
 function draw(t){
@@ -449,7 +454,7 @@ function draw(t){
  for(const q of splats){c.globalAlpha=Math.min(1,q.life);for(const[f,m]of[['#b8321c',1],['#ee5233',.86]]){c.fillStyle=f;c.beginPath();c.arc(q.x,q.y,q.r*.55*m,0,TAU);for(let a=0;a<11;a++){const an=a/11*TAU+q.j[a]*.4,D=q.r*(.5+q.j[a]*.6),z=q.r*(.1+q.j[a+2]*.16)*m;c.moveTo(q.x+Math.cos(an)*D+z,q.y+Math.sin(an)*D);c.arc(q.x+Math.cos(an)*D,q.y+Math.sin(an)*D,z,0,TAU)}c.fill()}c.fillStyle='#3f8f3a';c.beginPath();for(let a=0;a<10;a++){const z=q.r*(a%2?.09:.3),n=a/10*TAU+q.j[0];c.lineTo(q.x+Math.cos(n)*z,q.y+Math.sin(n)*z)}c.fill();c.fillStyle='#ffe0a3';for(let a=0;a<5;a++){c.beginPath();c.ellipse(q.x+(q.j[a]-.5)*q.r*.8,q.y+(q.j[a+5]-.5)*q.r*.8,.5,.3,a,0,TAU);c.fill()}c.globalAlpha=1}
  const bs=sim?sim.b:S.pos.map((p,i)=>({i,x:p?p[0]:0,y:p?p[1]:0,vx:0,vy:0,on:!!p}));if(!sim&&place)[bs[0].x,bs[0].y]=place;
  const q0=bs[0],dx=Math.cos(aim),dy=Math.sin(aim);
- for(const b of bs){if(!b.on){lastXY[b.i]=null;continue}const l=lastXY[b.i];if(l&&!(mode==='aim'&&b.i===0)){const mx=b.x-l[0],my=b.y-l[1];if(mx*mx+my*my>.0004){turnM[b.i]=roll(turnM[b.i],mx,my,R);lastXY[b.i]=[b.x,b.y]}}else lastXY[b.i]=[b.x,b.y];shadow(c,b.x,b.y,R)}
+ for(const b of bs){if(!b.on)continue;if(b.rx*b.rx+b.ry*b.ry>.0004){turnM[b.i]=roll(turnM[b.i],b.rx,b.ry,R);b.rx=b.ry=0}shadow(c,b.x,b.y,R)}
  if(mode==='aim'&&q0.on&&tw!==6){
   let best=1e9,hit=null;for(const b of bs)if(b.i&&b.on){const px=b.x-q0.x,py=b.y-q0.y,al=px*dx+py*dy,pr=px*px+py*py-al*al;if(al>0&&pr<4*R*R){const D=al-Math.sqrt(4*R*R-pr);if(D<best){best=D;hit=b}}}
   let wall=1e9;if(dx>0)wall=Math.min(wall,(W-R-q0.x)/dx);if(dx<0)wall=Math.min(wall,(R-q0.x)/dx);if(dy>0)wall=Math.min(wall,(H-R-q0.y)/dy);if(dy<0)wall=Math.min(wall,(R-q0.y)/dy);
@@ -463,7 +468,8 @@ function draw(t){
  for(const b of bs)if(b.on){const v=Math.hypot(b.vx,b.vy),tx=b.i?q0.x:q0.x+dx*30,ty=b.i?q0.y:q0.y+dy*30;
   ball(c,b.x,b.y,R,b.i,turnM[b.i],'t',eyes&&{look:v>4&&b.i?Math.atan2(b.vy,b.vx):Math.atan2(ty-b.y,tx-b.x),scared:v>22||b.i&&sim&&q0.on&&Math.hypot(q0.vx,q0.vy)>40&&Math.hypot(q0.x-b.x,q0.y-b.y)<22})}
  for(const q of sinks){const u=1-q.life,o=HO[q.p],m=Math.min(1,u*2.2);c.save();c.globalAlpha=Math.min(1,q.life*1.8);const r=R*(1-u*.45);ball(c,q.x+(o[0]-q.x)*m,q.y+(o[1]-q.y)*m,r,q.i,turnM[q.i],'s',eyes&&{look:0,scared:true});c.restore()}
- if(mode==='aim'&&q0.on)cueStick(c,q0.x,q0.y,aim,R+1.5+pow*20);
+ if(mode==='aim'&&q0.on)cueStick(c,q0.x,q0.y,aim,R+1.5+pow*24);
+ if(stroke&&q0.on){const u=stroke.t/stroke.back,z=(stroke.t-stroke.back)/.07;cueStick(c,q0.x,q0.y,aim,R+(u<1?1.5+stroke.p*24*(1-(1-u)**3):(1.5+stroke.p*24)*(1-Math.min(1,z)**2)))}
  if(tw===5&&mode!=='idle'&&q0){const g=c.createRadialGradient(q0.x,q0.y,14,q0.x,q0.y,46);g.addColorStop(0,'#02080600');g.addColorStop(1,'#020806f5');c.fillStyle=g;c.fillRect(-CU,-CU,W+2*CU,H+2*CU)}
  for(const p of parts){c.globalAlpha=Math.min(1,p.life*2);c.fillStyle=p.c;c.save();c.translate(p.x,p.y);c.rotate(p.a);c.fillRect(-p.r,-p.r*.6,p.r*2,p.r*1.2);c.restore()}c.globalAlpha=1;
  for(const q of bubbles){c.font='700 5px Manrope,sans-serif';const bw=c.measureText(q.t).width+6,x=Math.max(bw/2,Math.min(W-bw/2,q.b.x)),y=Math.max(8,q.b.y-R-7);c.globalAlpha=Math.min(1,q.life*3);c.fillStyle='#fff';c.beginPath();c.roundRect(x-bw/2,y-4.2,bw,8.4,4.2);c.moveTo(q.b.x-1.6,y+4);c.lineTo(q.b.x,y+6.4);c.lineTo(q.b.x+1.6,y+4);c.fill();c.fillStyle='#10231e';c.textAlign='center';c.textBaseline='middle';c.fillText(q.t,x,y+.3);c.globalAlpha=1}
@@ -478,16 +484,17 @@ function effects(ev){const def=EV[evI[ev]];
 let bT;function banner(text,ev,ms=2100){clearTimeout(bT);const d=document.createElement('div');d.textContent=text;d.className=(EV[evI[ev]][2]==='bad'?'bad ':'')+(text.length>30?'long':'');$('banner').replaceChildren(d);return new Promise(r=>{bT=setTimeout(()=>{$('banner').replaceChildren();r()},ms)})}
 
 function onSimEvent(e){
- if(e.t==='hit'){tone(1500+Math.random()*500,0,.05,Math.min(.25,e.v/500+.02),'triangle',700);if(e.v>70&&!bubbles.length&&Math.random()<.65)bubbles.push({t:pick(pack.hit).slice(0,18),b:sim.b[e.i],life:1.1});if(e.v>230)shake=Math.max(shake,3)}
+ if(e.t==='hit'){tone(1500+Math.random()*500,0,.05,Math.min(.25,e.v/500+.02),'triangle',700);if(e.v>110&&!bubbles.length&&Math.random()<.65)bubbles.push({t:pick(pack.hit).slice(0,18),b:sim.b[e.i],life:1.1});if(e.v>260)shake=Math.max(shake,Math.min(5,e.v/130))}
  else if(e.t==='rail')tone(170,0,.08,Math.min(.2,e.v/900+.02),'sine',90);
  else{sinks.push({i:e.i,p:e.p,x:e.x,y:e.y,life:1});tone(900,.02,.45,.09,'triangle',160);tone(120,.3,.15,.25,'sine',60);const p=PK[e.p];burst(p[0],p[1],e.i?16:24,e.i?[COL[e.i>8?e.i-8:e.i],'#fff']:['#bfe0ff','#5b9bd0','#fff'],55)}}
 let raf=0;
 function frame(t){raf=requestAnimationFrame(frame);const dt=Math.min(.05,(t-lastT)/1000||0);lastT=t;
  if(!$('home').hidden){if(document.fonts)drawHero(t);return}if($('game').hidden||!G)return;
+ if(stroke){stroke.t+=dt*(skipping?4:1);if(stroke.t>stroke.back+.07){const f=stroke.go;stroke=null;f()}}
  if(sim){let rate=1;
-  const near=sim.b.some(q=>q.on&&q.i&&(q.vx||q.vy)&&Math.hypot(q.vx,q.vy)<45&&PK.some(p=>Math.hypot(q.x-p[0],q.y-p[1])<13));
-  if(near&&!calm)rate=.4;if(skipping)rate=6;acc+=dt*rate;
-  while(sim&&acc>=DT){acc-=DT;step(sim);sim.ev.forEach(onSimEvent);sim.ev.length=0;if(sim.done){const f=simEnd;sim=null;simEnd=null;acc=0;f()}}}
+  const near=sim.b.some(q=>q.on&&q.i&&(q.vx||q.vy)&&Math.hypot(q.vx,q.vy)<45&&PK.some(p=>Math.hypot(q.x-p[0],q.y-p[1])<11&&(p[0]-q.x)*q.vx+(p[1]-q.y)*q.vy>0));
+  if(near&&!calm)rate=.5;if(skipping)rate=6;acc+=dt*rate;
+  while(sim&&acc>=sim.dt){acc-=sim.dt;step(sim);sim.ev.forEach(onSimEvent);sim.ev.length=0;if(sim.done){const f=simEnd;sim=null;simEnd=null;acc=0;f()}}}
  shake*=.9;const age=(a,k=1)=>{for(let i=a.length;i--;)if((a[i].life-=dt*k)<=0)a.splice(i,1)};
  for(const p of parts){p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=p.g*dt;p.a+=dt*6}age(parts);age(splats);age(bubbles);age(sinks,1.8);
  draw(t)}
@@ -507,7 +514,7 @@ const save=()=>{const h=encode(G);store.set('t'+G.base.seed+'-'+G.base.turn,h);s
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let run=0; /* bumps whenever the player leaves, so stale animations stop */
 function animate(S,shot,my){G.S=S;place=null;hud();if(shot.place)S.pos[0]=shot.place;aim=Math.atan2(shot.dy,shot.dx);
- return new Promise(res=>{sim=mkSim(S,shot);acc=0;tone(500,0,.06,.2,'square',200);simEnd=()=>{if(my===run)res()}})}
+ return new Promise(res=>{stroke={p:shot.pow/255,t:0,back:mode==='watch'?.6:.001,go(){if(my!==run)return;sim=mkSim(S,shot);acc=0;hiss(.05,.25+shot.pow/600,1800);tone(420,0,.05,.12+shot.pow/1500,'triangle',180);simEnd=()=>{if(my===run)res()}}}})}
 async function land(shot,T,my){const later=T;G.S={...G.S,pos:later.pos};effects(shot.ev);await banner(shot.line,shot.ev);if(my!==run)return false;G.S=later;hud();return true}
 
 function startAim(){mode='aim';pow=0;spin=[0,0];setPow(0);setSpin(0,0);const S=G.S;place=S.hand?S.pos[0].slice():null;
@@ -545,7 +552,7 @@ function arrive(D){const S=D.S;hud();mode='idle';if(S.over){G=D;endTurn(true);re
  sheet('Your shot, '+next,[D.note?el('q',D.note):null,el('p',(S.hand?'They fouled, so you can put the cue ball anywhere. ':'')+(tw?'This turn: '+tw[0].toLowerCase()+', '+tw[1]+'.':'')),btn('Take my shot',()=>{run++;$('sheet').hidden=true;G={base:structuredClone(S),S:structuredClone(S),shots:[],note:''};save();startAim()},true),btn('Watch again',()=>replay(D))])}
 function openGame(h){let D;try{D=decode(h)}catch{return false}
  merge(D.results);if(D.S.over&&!results.some(g=>gameId(g)===gameId(finished(D.S))))merge([finished(D.S)]);
- run++;sim=null;$('banner').replaceChildren();
+ run++;sim=null;stroke=null;$('banner').replaceChildren();
  /* already played this turn on this device? pick up from there */
  const mine=store.get('t'+D.S.seed+'-'+D.S.turn);let M=null;if(mine&&mine!==h)try{M=decode(mine)}catch{}
  show('game');mode='idle';
@@ -567,13 +574,13 @@ tb.onpointerup=e=>{if(drag&&!drag.moved&&!drag.move&&mode==='aim'){const p=toTab
 function setPow(v){pow=Math.max(0,Math.min(1,v));$('fill').style.height=pow*100+'%';$('stick').style.transform='translateY('+pow*90+'px)';$('power').setAttribute('aria-valuenow',Math.round(pow*100))}
 let pd=null;const pw=$('power');
 pw.onpointerdown=e=>{wake();if(mode!=='aim')return;try{pw.setPointerCapture(e.pointerId)}catch{}pd=e.clientY};
-pw.onpointermove=e=>{if(pd!==null&&mode==='aim')setPow((e.clientY-pd)/Math.min(260,pw.clientHeight*.6))};
+pw.onpointermove=e=>{if(pd!==null&&mode==='aim')setPow((e.clientY-pd)/Math.min(190,pw.clientHeight*.45))};
 pw.onpointerup=()=>{if(pd===null)return;pd=null;pow<.04?setPow(0):shoot()};pw.onpointercancel=()=>{pd=null;setPow(0)};
 function setSpin(x,y){const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}spin=[Math.round(x*7),Math.round(-y*7)];$('dot').style.transform=`translate(${x*17}px,${y*17}px)`}
 const sp=$('spin'),spinTo=e=>{const r=sp.getBoundingClientRect();setSpin((e.clientX-r.left-r.width/2)/18,(e.clientY-r.top-r.height/2)/18)};
 sp.onpointerdown=e=>{if(mode!=='aim')return;try{sp.setPointerCapture(e.pointerId)}catch{}spinTo(e)};sp.onpointermove=e=>{if(e.buttons&&mode==='aim')spinTo(e)};sp.ondblclick=()=>setSpin(0,0);
 tb.onkeydown=e=>{if(mode!=='aim')return;const k=e.key,f=e.shiftKey?.002:.015;if(k==='ArrowLeft')aim-=f;else if(k==='ArrowRight')aim+=f;else if(k==='ArrowDown')setPow(pow+.05);else if(k==='ArrowUp')setPow(pow-.05);else if(k===' '){wake();shoot()}else return;e.preventDefault()};
-function leave(){run++;sim=null;mode='idle';clearTimeout(bT);$('banner').replaceChildren();show('home')}
+function leave(){run++;sim=null;stroke=null;mode='idle';clearTimeout(bT);$('banner').replaceChildren();show('home')}
 $('menu').onclick=()=>{const S=G.S,mine=mode==='aim',done=S.over,hide=()=>{$('sheet').hidden=true};
  sheet('Game menu',[btn('Keep playing',hide,true),btn('Save and leave',leave),
   mine?btn('Concede to '+nameOf(S,1-S.team),b=>arm(b,'Tap again to concede',()=>{run++;mode='idle';G.S={...G.S,over:2-S.team,hand:false};G.note='I give up.';merge([finished(G.S)]);save();hud();endTurn()}),0):null,
@@ -617,7 +624,7 @@ addEventListener('hashchange',fromHash);
 const boot=d=>{if(fromHash())return;show('home');if(d?.playing&&store.get('last'))resumeLast(store.get('last'))};
 window.claude?.hot?.snapshot(()=>({playing:!$('game').hidden}));
 window.claude?.hot?.ready?window.claude.hot.ready(boot):boot(window.claude?.hot?.data??{});
-window.__pool={roll,merge,finished,mkSim,step,resolve,newGame,encode,decode,get G(){return G},get mode(){return mode},set aim(v){aim=v},setPow,shoot};
+window.__pool={PH,roll,merge,finished,mkSim,step,resolve,newGame,encode,decode,get G(){return G},get mode(){return mode},set aim(v){aim=v},setPow,shoot};
 }
 </script>
 </body>
