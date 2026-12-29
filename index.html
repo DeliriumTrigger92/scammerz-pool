@@ -176,6 +176,17 @@ fieldset{border:0;margin:0;padding:0}
 #tip.off{opacity:0}
 #dial{flex:1;height:42px;border-radius:12px;border:1px solid #ffffff2e;touch-action:none;cursor:ew-resize;position:relative;overflow:hidden;background:linear-gradient(90deg,#061712,#0000 22% 78%,#061712),repeating-linear-gradient(90deg,#ffffff59 0 2px,#0000 2px 12px) var(--x,0) 0,#12352c}
 #dial::after{content:"";position:absolute;left:50%;top:0;bottom:0;width:3px;margin-left:-1.5px;border-radius:2px;background:#ffd98a}
+/* short, wide windows: controls move beside the table so it can use the full height */
+.tight #game{display:grid;grid-template-columns:42px calc(var(--tw)/2) calc(var(--tw)/2) 42px;grid-template-rows:24px 12px 40px 1fr 44px;gap:4px 5px;justify-content:center;align-content:stretch;padding:5px 4px;max-width:none;min-height:0}
+.tight :is(#hud,#stage,#bar){display:contents}
+.tight #menu{grid-area:1/1/3/2}.tight #mute{grid-area:3/1}.tight #hud button{width:42px}
+.tight #dial{grid-area:4/1;height:auto;cursor:ns-resize;background:linear-gradient(#061712,#0000 22% 78%,#061712),repeating-linear-gradient(#ffffff59 0 2px,#0000 2px 12px) 0 var(--x,0),#12352c}
+.tight #dial::after{left:0;right:0;top:50%;bottom:auto;width:auto;height:3px;margin:-1.5px 0 0}
+.tight #spin{grid-area:5/1;width:42px;height:42px;align-self:end}
+.tight #tablebox{grid-area:2/2/6/4;max-width:none}.tight #power{grid-area:1/4/6/5;width:42px}
+.tight .side{display:flex;align-items:center;gap:6px;padding:0 8px;border-radius:8px;grid-row:1}
+.tight .side b{font-size:13px;flex:0 1 auto}.tight .side canvas{flex:1 0 44px;width:auto}
+.tight #hud .side:nth-of-type(1){grid-column:2}.tight #hud .side:nth-of-type(2){grid-column:3}
 #banner{position:fixed;inset:0;display:grid;align-items:center;pointer-events:none;z-index:5;overflow:hidden}
 #banner div{font-weight:800;font-size:clamp(32px,9vw,64px);line-height:1.08;letter-spacing:-.03em;color:#fff;background:var(--green);padding:26px 24px;text-align:center;text-wrap:balance;overflow-wrap:anywhere;box-shadow:0 18px 50px #0007;animation:sweep .38s cubic-bezier(.2,.9,.3,1)}
 #banner .bad{background:var(--red)}
@@ -423,6 +434,8 @@ function jokeFor(ev){combo=['pot','double','streak'].includes(ev)?combo+1:0;cons
 /* the phone's own voice reads the banner; iPhones only allow it after a tap, so a silent word goes first */
 let primed=false;function sayIt(t){if(!talk||!canTalk||muted)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t.replace(/\p{Extended_Pictographic}/gu,''));u.lang='en-US';u.rate=.95;u.pitch=.55;speechSynthesis.speak(u)}catch{}}
 function primeVoice(){if(primed||!talk||!canTalk)return;primed=true;try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u)}catch{}}
+/* phones pause sound when you switch apps, and only a finished tap may restart it */
+for(const e of['touchend','pointerup','click','keydown'])addEventListener(e,()=>{if(!$('game').hidden||!$('sounds').hidden)wake()},{capture:true,passive:true});
 function paintMute(){$('waves').style.display=muted?'none':'';$('cross').style.display=muted?'':'none';$('mute').setAttribute('aria-pressed',muted)}
 $('mute').onclick=()=>{muted=!muted;store.set('mute',muted?'1':'0');paintMute();wake()};paintMute();
 
@@ -598,6 +611,9 @@ function frame(t){raf=requestAnimationFrame(frame);const dt=Math.min(.05,(t-last
 raf=requestAnimationFrame(frame);
 
 /* ---------- Turn flow ---------- */
+/* pick whichever layout gives the bigger table */
+function layout(){const w=innerWidth,h=innerHeight,k=(W+2*RAIL)/(H+2*RAIL),a=Math.min(w-60,(h-108)*k),b=Math.min(w-102,(h-38)*k);document.body.classList.toggle('tight',b>a*1.02);document.body.style.setProperty('--tw',Math.floor(b)+'px')}
+layout();
 function show(id){for(const k of['home','lines','board','sounds','game'])$(k).hidden=k!==id;$('sheet').hidden=true;clearTimeout(bT);$('banner').replaceChildren();document.body.classList.toggle('playing',id==='game');scrollTo(0,0);if(id==='home')$('resume').hidden=!store.get('last')}
 function hud(){const S=G.S;document.querySelectorAll('.side').forEach((el,t)=>{el.classList.toggle('on',S.over?S.over-1===t:S.team===t);el.firstElementChild.textContent=nameOf(S,t)+(S.teams[t].length>1?' +'+(S.teams[t].length-1):'');
   const[c,w,h]=fit(el.lastElementChild),g=myGrp(S,t);if(!g){c.font='500 13px Manrope,sans-serif';c.fillStyle=el.classList.contains('on')?'#55665f':'#b9cbc4';c.textBaseline='middle';c.fillText('Open table',0,h/2+1);return}
@@ -675,9 +691,9 @@ tb.onpointermove=e=>{if(!drag||mode!=='aim')return;const p=toTable(e),q=cueAt();
   aimT+=turn(a-drag.a)*Math.min(1,.22+drag.v*.85)*Math.min(1,Math.hypot(p[0]-q[0],p[1]-q[1])/50)}
  drag.a=a;drag.at=e.timeStamp;drag.x=e.clientX;drag.y=e.clientY};
 tb.onpointerup=e=>{if(drag&&!drag.moved&&!drag.move&&mode==='aim'){const p=toTable(e),q=cueAt();const to=Math.atan2(p[1]-q[1],p[0]-q[0])-aim;aimT=aim+Math.atan2(Math.sin(to),Math.cos(to))}drag=null};tb.onpointercancel=()=>{drag=null};
-const dial=$('dial');let dx0=null,dialX=0;
-dial.onpointerdown=e=>{wake();if(mode!=='aim')return;try{dial.setPointerCapture(e.pointerId)}catch{}dx0=e.clientX};
-dial.onpointermove=e=>{if(dx0===null||mode!=='aim')return;const m=e.clientX-dx0;dx0=e.clientX;dialX=(dialX+m)%12;dial.style.setProperty('--x',dialX+'px');aimT+=m*.0011};
+const dial=$('dial');let dx0=null,dialX=0;const along=e=>document.body.classList.contains('tight')?e.clientY:e.clientX;
+dial.onpointerdown=e=>{wake();if(mode!=='aim')return;try{dial.setPointerCapture(e.pointerId)}catch{}dx0=along(e)};
+dial.onpointermove=e=>{if(dx0===null||mode!=='aim')return;const m=along(e)-dx0;dx0=along(e);dialX=(dialX+m)%12;dial.style.setProperty('--x',dialX+'px');aimT+=m*.0011};
 dial.onpointerup=dial.onpointercancel=()=>{dx0=null};dial.onkeydown=e=>tb.onkeydown(e);
 function setPow(v){pow=Math.max(0,Math.min(1,v));$('fill').style.height=pow*100+'%';$('stick').style.transform='translateY('+pow*90+'px)';$('power').setAttribute('aria-valuenow',Math.round(pow*100))}
 let pd=null;const pw=$('power');
@@ -696,7 +712,7 @@ $('menu').onclick=()=>{const S=G.S,mine=mode==='aim',done=S.over,hide=()=>{$('sh
  $('card').lastElementChild.classList.add('stop')};
 /* second tap confirms */
 function arm(b,text,fn){if(b.dataset.armed)return fn();const was=b.textContent;b.dataset.armed='1';b.textContent=text;setTimeout(()=>{delete b.dataset.armed;b.textContent=was},3000)}
-addEventListener('resize',()=>{if(G&&!$('game').hidden)hud()});
+addEventListener('resize',()=>{layout();if(G&&!$('game').hidden)hud()});
 
 /* ---------- Home ---------- */
 const names=(v,d)=>{const a=v.split(',').map(x=>x.trim().slice(0,14)).filter(Boolean).slice(0,4);return a.length?a:[d]};
