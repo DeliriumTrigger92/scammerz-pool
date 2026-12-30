@@ -267,6 +267,7 @@ const snap=p=>p&&[qz(p[0],W)*W/4094,qz(p[1],H)*H/4094];
 const grp=i=>i===0||i===8?0:i<8?1:2;
 const myGrp=(S,t=S.team)=>S.grp?((S.grp===1)===(t===0)?1:2):0;
 const left=(S,g)=>S.pos.map((p,i)=>i).filter(i=>S.pos[i]&&grp(i)===g);
+const onEight=S=>!S.over&&!!myGrp(S)&&!left(S,myGrp(S)).length;
 const nameOf=(S,t)=>S.teams[t][S.tp[t]%S.teams[t].length];
 function newGame(a,b,chaos){
  const seed=Math.random()*65536|0,r=rng(seed),pos=Array(16).fill(null);
@@ -290,7 +291,7 @@ function mkSim(S,shot){
  b[0].vx=ux*v;b[0].vy=uy*v;b[0].z=-v*shot.sx/7*.9;b[0].wx=ux*v*shot.sy/7;b[0].wy=uy*v*shot.sy/7;
  if(tw===7){const r=rng(S.seed+S.turn*977);for(const q of b)if(q.i&&q.on){q.vx=(r()-.5)*70;q.vy=(r()-.5)*70}}
  const carry=PH.glide?v*(.75+shot.sy/7*(shot.sy<0?3.5:2.5)):0;
- return{b,ux,uy,PH,px:ux*carry,py:uy*carry,r:PH.r&&!old?PH.r:3.8,soft:!S.brk&&!!PH.soak,sx:shot.sx/7,sy:shot.sy/7,old,dt:old?1/240:1/480,f:tw===1?(old?.42:PH.glide?.7:.6):1,e:old?(tw===2?1.1:.8):tw===2?1.04:PH.rail,c:8*k,s:6.4*k,first:0,potted:[],jaw:false,n:0,ev:[],done:false}}
+ return{b,ux,uy,PH,px:ux*carry,py:uy*carry,r:PH.r&&!old?PH.r:3.8,soft:!S.brk&&!!PH.soak,sx:shot.sx/7,sy:shot.sy/7,old,dt:old?1/240:1/480,f:tw===1?(old?.42:PH.glide?.7:.6):1,e:old?(tw===2?1.1:.8):tw===2?1.04:PH.rail,c:8*k,s:6.4*k,first:0,potted:[],where:{},jaw:false,n:0,ev:[],done:false}}
 function pocketsOf(s){return[[0,0],[W,0],[0,H],[W,H],[-2,H/2],[W+2,H/2]]}
 const PK=pocketsOf();
 function step(s){
@@ -309,7 +310,7 @@ function step(s){
    else if(v){const nv=v-(PH.roll+PH.drag*v)*s.f*dt;if(nv<=1){q.vx=q.vy=q.wx=q.wy=0}else{q.vx*=nv/v;q.vy*=nv/v;q.wx=q.vx;q.wy=q.vy;moving=true}}}
   q.x+=q.vx*dt;q.y+=q.vy*dt;q.rx+=q.wx*dt;q.ry+=q.wy*dt;
   for(let p=0;p<6;p++){const dx=q.x-PK[p][0],dy=q.y-PK[p][1],rr=p<4?c*.56:sd*.68;
-   if(dx*dx+dy*dy<rr*rr||(q.x<-.8||q.x>W+.8||q.y<-.8||q.y>H+.8)&&dx*dx+dy*dy<400){q.on=false;s.potted.push(q.i);s.ev.push({t:'pot',i:q.i,p,x:q.x,y:q.y,v});break}}
+   if(dx*dx+dy*dy<rr*rr||(q.x<-.8||q.x>W+.8||q.y<-.8||q.y>H+.8)&&dx*dx+dy*dy<400){q.on=false;s.potted.push(q.i);s.where[q.i]=p;s.ev.push({t:'pot',i:q.i,p,x:q.x,y:q.y,v});break}}
   if(!q.on)continue;
   /* rail contact: bounce along n, and grip along the cushion trades sliding for spin */
   const kiss=(nx,ny)=>{const vn=q.vx*nx+q.vy*ny;if(vn>=0)return 0;const dn=-(1+s.e)*vn,sl=-q.vx*ny+q.vy*nx-q.z,J=Math.max(-PH.grip*dn,Math.min(PH.grip*dn,-sl/3));q.vx+=dn*nx-J*ny;q.vy+=dn*ny+J*nx;q.z-=2*J;return-vn};
@@ -334,14 +335,15 @@ function step(s){
  if(!moving||s.n*dt>30)s.done=true}
 function freeSpot(pos,x,y){const ok=(x,y)=>pos.every((p,i)=>!i||!p||(p[0]-x)*(p[0]-x)+(p[1]-y)*(p[1]-y)>4.2*R*R);
  for(let d=0;d<90;d+=1.5)for(const[a,b]of[[0,-1],[0,1],[1,0],[-1,0]]){const X=x+a*d,Y=y+b*d;if(X>8&&X<W-8&&Y>8&&Y<H-8&&ok(X,Y))return snap([X,Y])}return snap([x,y])}
-function resolve(S,s,streak){
+/* call: the pocket named for the 8, or null when none was needed (or the link predates the rule) */
+function resolve(S,s,streak,call=null){
  const T=structuredClone(S);T.pos=s.b.map(q=>q.on?snap([q.x,q.y]):null);
  const g=myGrp(S),on8=g&&!left(S,g).length,cue=s.potted.includes(0),eight=s.potted.includes(8);
  const own=s.potted.filter(i=>grp(i)&&(!g||grp(i)===g)),f=s.first;
  const foul=cue||!f||(g?(on8?f!==8:grp(f)!==g):f===8&&!S.brk);
  let ev;
  if(eight&&S.brk)T.pos[8]=freeSpot(T.pos,50,52);
- else if(eight){const win=on8&&!foul;T.over=(win?S.team:1-S.team)+1;T.hand=false;return{T,ev:win?'win':'lose',cont:false}}
+ else if(eight){const astray=on8&&!foul&&call!==null&&s.where[8]!==call,win=on8&&!foul&&!astray;T.over=(win?S.team:1-S.team)+1;T.hand=false;return{T,ev:win?'win':'lose',cont:false,astray}}
  if(!g&&!foul&&!S.brk&&own.length)T.grp=(grp(own[0])===1)===(S.team===0)?1:2;
  const cont=!foul&&own.length>0;
  ev=cue?'scratch':foul?'foul':cont?(own.length>1?'double':streak>=2?'streak':'pot'):S.brk?'brk':s.potted.length?'wrong':s.jaw?'rattle':'miss';
@@ -359,8 +361,8 @@ function wS(w,S,names){w.u8(S.chaos|S.team<<1|S.grp<<2|S.hand<<4|S.brk<<5|S.over
 function rS(r,from){const f=r.u8(),S={chaos:!!(f&1),team:f>>1&1,grp:Math.min(2,f>>2&3),hand:!!(f&16),brk:!!(f&32),over:Math.min(2,f>>6),turn:r.u16()};const t=r.u8();S.tp=[t>>4,t&15];
  if(from){S.seed=from.seed;S.teams=from.teams}else{S.seed=r.u16();S.teams=[0,1].map(()=>{const n=r.u8();if(!n||n>4)throw Error('names');return Array.from({length:n},()=>r.str().slice(0,14)||'Someone')})}
  S.pos=Array.from({length:16},()=>r.xy());if(!S.pos[0]&&!S.over)throw Error('cue');return S}
-function encode(G){const w=writer();w.u8(1);wS(w,G.base,true);w.u8(G.shots.length);for(const s of G.shots){w.u16(s.dx&65535);w.u16(s.dy&65535);w.u8(s.pow);w.u8(s.sx+7<<4|s.sy+7);w.u8(evI[s.ev]|(s.v??NOW)<<4|(s.place?128:0));if(s.place)w.xy(s.place);w.str(s.line)}wS(w,G.S,false);w.str(G.note||'');wR(w,results.slice(0,10));return'g'+b64(w.a)}
-function decode(t){const r=reader(un64(t.slice(1)));if(r.u8()!==1)throw Error('version');const base=rS(r),shots=[];for(let n=r.u8();n--;){const s={dx:r.i16(),dy:r.i16(),pow:r.u8()};const p=r.u8();s.sx=(p>>4)-7;s.sy=(p&15)-7;const e=r.u8();s.ev=(EV[e&15]||EV[0])[0];s.v=e>>4&7;s.place=e&128?r.xy():null;s.line=r.str();shots.push(s)}const D={base,shots,S:rS(r,base),note:r.str(),results:[]};if(r.more())try{D.results=rR(r)}catch{}return D}
+function encode(G){const w=writer();w.u8(1);wS(w,G.base,true);w.u8(G.shots.length);for(const s of G.shots){w.u16(s.dx&65535);w.u16(s.dy&65535);w.u8(s.pow);w.u8(s.sx+7<<4|s.sy+7);w.u8(evI[s.ev]|(s.v??NOW)<<4|(s.place?128:0));if(s.place)w.xy(s.place);w.str(s.line)}wS(w,G.S,false);w.str(G.note||'');wR(w,results.slice(0,10));if(G.shots.some(s=>s.call!=null))for(const s of G.shots)w.u8(s.call!=null?s.call+1:0);return'g'+b64(w.a)}
+function decode(t){const r=reader(un64(t.slice(1)));if(r.u8()!==1)throw Error('version');const base=rS(r),shots=[];for(let n=r.u8();n--;){const s={dx:r.i16(),dy:r.i16(),pow:r.u8()};const p=r.u8();s.sx=(p>>4)-7;s.sy=(p&15)-7;const e=r.u8();s.ev=(EV[e&15]||EV[0])[0];s.v=e>>4&7;s.place=e&128?r.xy():null;s.line=r.str();shots.push(s)}const D={base,shots,S:rS(r,base),note:r.str(),results:[]};if(r.more())try{D.results=rR(r);if(r.more())for(const s of shots){const c=r.u8();s.call=c>0&&c<7?c-1:null}}catch{}return D}
 const linkTo=h=>(framed&&HOSTED_URL||location.href.split('#')[0])+'#'+h;
 
 /* ---------- Leaderboard: a set of finished games, merged from every link this device opens ---------- */
@@ -545,7 +547,7 @@ function drawHero(t){
 
 /* ---------- Table view ---------- */
 let G=null,mode='idle',sim=null,simEnd=null,aim=-Math.PI/2,aimT=aim,pow=0,spin=[0,0],place=null,parts=[],splats=[],bubbles=[],sinks=[],shake=0,view={s:1,ox:0,oy:0},acc=0,lastT=0,skipping=false;
-let turnM=Array.from({length:16},(_,i)=>resting(i)),stroke=null;
+let turnM=Array.from({length:16},(_,i)=>resting(i)),stroke=null,called=null;
 const turn=d=>d>Math.PI?d-TAU:d<-Math.PI?d+TAU:d,setAim=a=>{aim=aimT=a};
 const cueAt=()=>place||G.S.pos[0];
 const scale=S=>(({3:1.35,4:.82})[twistOf(S)]||1)*POCKET;
@@ -584,6 +586,7 @@ function draw(t){
  if(mode==='aim'&&q0.on)cueStick(c,q0.x,q0.y,aim,R+1.5+pow*24);
  if(stroke&&q0.on){const u=stroke.t/stroke.back,z=(stroke.t-stroke.back)/.07;cueStick(c,q0.x,q0.y,aim,R+(u<1?1.5+stroke.p*24*(1-(1-u)**3):(1.5+stroke.p*24)*(1-Math.min(1,z)**2)))}
  if(tw===5&&mode!=='idle'&&q0){const g=c.createRadialGradient(q0.x,q0.y,14,q0.x,q0.y,46);g.addColorStop(0,'#02080600');g.addColorStop(1,'#020806f5');c.fillStyle=g;c.fillRect(-CU,-CU,W+2*CU,H+2*CU)}
+ if(called!==null||mode==='aim'&&onEight(S))HO.forEach(([x,y,q],i)=>{if(called!==null&&i!==called)return;const on=called===i,g=on||calm?0:(1+Math.sin(t/230))/2;c.lineWidth=on?1.5:1.4;c.strokeStyle=on?'#ffd24a':'rgba(255,217,138,'+(.65+.35*g)+')';c.beginPath();c.arc(x,y,q+.7+g*1.1,0,TAU);c.stroke();if(on&&mode==='aim')ball(c,x,y,R*.95,8,ID,'call',false)});
  for(const p of parts){c.globalAlpha=Math.min(1,p.life*2);c.fillStyle=p.c;c.save();c.translate(p.x,p.y);c.rotate(p.a);c.fillRect(-p.r,-p.r*.6,p.r*2,p.r*1.2);c.restore()}c.globalAlpha=1;
  for(const q of bubbles){c.font='700 5px Manrope,sans-serif';const bw=c.measureText(q.t).width+6,x=Math.max(bw/2,Math.min(W-bw/2,q.b.x)),y=Math.max(8,q.b.y-R-7);c.globalAlpha=Math.min(1,q.life*3);c.fillStyle='#fff';c.beginPath();c.roundRect(x-bw/2,y-4.2,bw,8.4,4.2);c.moveTo(q.b.x-1.6,y+4);c.lineTo(q.b.x,y+6.4);c.lineTo(q.b.x+1.6,y+4);c.fill();c.fillStyle='#10231e';c.textAlign='center';c.textBaseline='middle';c.fillText(q.t,x,y+.3);c.globalAlpha=1}
  c.restore()}
@@ -631,27 +634,29 @@ const btn=(text,fn,go)=>{const b=el('button',text,go?'go':'');b.onclick=()=>{wak
 const save=()=>{const h=encode(G);store.set('t'+G.base.seed+'-'+G.base.turn,h);store.set('last',h)};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let run=0; /* bumps whenever the player leaves, so stale animations stop */
-function animate(S,shot,my){G.S=S;place=null;hud();if(shot.place)S.pos[0]=shot.place;setAim(Math.atan2(shot.dy,shot.dx));
+function animate(S,shot,my){G.S=S;place=null;hud();if(shot.place)S.pos[0]=shot.place;setAim(Math.atan2(shot.dy,shot.dx));called=shot.call??null;
  return new Promise(res=>{stroke={p:shot.pow/255,t:0,back:mode==='watch'?.6:.001,go(){if(my!==run)return;sim=mkSim(S,shot);acc=0;hiss(.05,.25+shot.pow/600,1800);tone(420,0,.05,.12+shot.pow/1500,'triangle',180);simEnd=()=>{if(my===run)res()}}}})}
 async function land(shot,T,my){const later=T;G.S={...G.S,pos:later.pos};effects(shot.ev,shot.line);await banner(shot.line,shot.ev,skipping&&mode==='watch'?1100:2100);if(my!==run)return false;G.S=later;hud();return true}
 
 /* run one throwaway break and draw every expression ahead of time, so the first real shot starts without a hitch */
 let warmed=false;function warm(){if(warmed)return;warmed=true;setTimeout(()=>{for(const i of[1,8])for(const f of[false,true])for(let d=0;d<8;d++)decal(i,f,d);const S=newGame(['a'],['b'],false),q=mkSim(S,{dx:40,dy:-30000,pow:255,sx:0,sy:0,place:null});while(!q.done)step(q);const todo=[...new Set(Object.values(JOKES).flat())].filter(k=>k!=='unhinged'),next=()=>{const k=todo.pop();if(k&&!sim){rendered(k);setTimeout(next,60)}};setTimeout(next,300)},250)}
-function startAim(){warm();mode='aim';pow=0;spin=[0,0];setPow(0);setSpin(0,0);const S=G.S;place=S.hand?S.pos[0].slice():null;
+const POCKETS=['top left','top right','bottom left','bottom right','left side','right side'];
+function callPocket(i){called=i;tip('Called: '+POCKETS[i]+'.',1500)}
+function startAim(){warm();mode='aim';called=null;pow=0;spin=[0,0];setPow(0);setSpin(0,0);const S=G.S;place=S.hand?S.pos[0].slice():null;
  const p=S.pos[0],g=myGrp(S);let cand=g?left(S,g):[...left(S,1),...left(S,2)];if(!cand.length)cand=[8];
  const d=i=>(S.pos[i][0]-p[0])**2+(S.pos[i][1]-p[1])**2;const b=S.pos[cand.sort((a,b)=>d(a)-d(b))[0]];setAim(S.brk?-Math.PI/2:Math.atan2(b[1]-p[1],b[0]-p[0]));hud();
- const want=S.brk?'Drag to aim, fine-tune on the dial, then pull the cue.':!g?'Open table: sink anything but the 8.':!left(S,g).length?'Sink the black one to win.':g===1?'You are solids.':'You are stripes.';
+ const want=S.brk?'Drag to aim, fine-tune on the dial, then pull the cue.':!g?'Open table: sink anything but the 8.':!left(S,g).length?'Tap a pocket to call it, then sink the 8 there.':g===1?'You are solids.':'You are stripes.';
  tip(nameOf(S,S.team)+', you are up. '+want+(S.hand&&!S.brk?' Drag the cue ball anywhere first.':'')+(TW[twistOf(S)]?' Twist: '+TW[twistOf(S)][1]+'.':''))}
-async function shoot(){if(mode!=='aim'||pow<.04)return;mode='play';setAim(aimT);const my=run,S=structuredClone(G.S),me=nameOf(S,S.team),them=nameOf(S,1-S.team);
- const shot={dx:Math.round(Math.cos(aim)*30000),dy:Math.round(Math.sin(aim)*30000),pow:Math.round(pow*255),sx:spin[0],sy:spin[1],place:S.hand?snap(place):null};
+async function shoot(){if(mode!=='aim'||pow<.04)return;if(onEight(G.S)&&called===null){setPow(0);tip('Call your pocket first: tap the one you are aiming for.',4000);return}mode='play';setAim(aimT);const my=run,S=structuredClone(G.S),me=nameOf(S,S.team),them=nameOf(S,1-S.team);
+ const shot={dx:Math.round(Math.cos(aim)*30000),dy:Math.round(Math.sin(aim)*30000),pow:Math.round(pow*255),sx:spin[0],sy:spin[1],place:S.hand?snap(place):null,call:onEight(S)?called:null};
  setPow(0);const s=mkSim(S,shot);while(!s.done)step(s);
- const{T,ev,cont}=resolve(S,s,G.shots.filter(x=>['pot','double','streak'].includes(x.ev)).length);
- shot.ev=ev;shot.line=fillIn(pick(pack[ev]),me,them);G.shots.push(shot);
+ const{T,ev,cont,astray}=resolve(S,s,G.shots.filter(x=>['pot','double','streak'].includes(x.ev)).length,shot.call);
+ shot.ev=ev;shot.line=(astray?'Wrong pocket! ':'')+fillIn(pick(pack[ev]),me,them);G.shots.push(shot);
  /* saved before the balls move, so reopening the link can't undo a bad shot */
  const live=G.S;G.S=T;if(T.over)merge([finished(T)]);save();G.S=live;
  tip('');await animate(S,shot,my);if(!await land(shot,T,my))return;
  cont?startAim():endTurn()}
-function endTurn(got){mode='idle';tip('');const S=G.S,over=S.over,next=nameOf(S,S.team),last=G.shots[G.shots.length-1];
+function endTurn(got){called=null;mode='idle';tip('');const S=G.S,over=S.over,next=nameOf(S,S.team),last=G.shots[G.shots.length-1];
  const note=el('input');note.maxLength=100;note.id='note';note.placeholder='Any last words?';note.value=G.note||'';const lab=el('label','Add a message');lab.htmlFor='note';
  note.oninput=()=>{G.note=note.value;save();box.value=linkTo(encode(G))};
  const box=el('input');box.readOnly=true;box.id='out';box.setAttribute('aria-label','Game link');box.value=linkTo(encode(G));box.onfocus=()=>box.select();
@@ -672,12 +677,12 @@ function skipTo(D){if(!D)return;run++;sim=null;stroke=null;place=null;shake=0;cl
 async function replay(D){const my=++run;setFast(store.get('fast')==='1');watch(D);G={base:D.base,S:structuredClone(D.base),shots:D.shots,note:D.note};mode='watch';$('sheet').hidden=true;let S=structuredClone(D.base),streak=0;
  const who=nameOf(S,S.team);
  for(let i=0;i<D.shots.length;i++){const shot=D.shots[i];tip(who+"'s shot"+(D.shots.length>1?' '+(i+1)+' of '+D.shots.length:'')+'.',1500);await animate(structuredClone(S),shot,my);if(my!==run)return;
-  const s=mkSim(S,shot);while(!s.done)step(s);S=i===D.shots.length-1?structuredClone(D.S):resolve(S,s,streak++).T;if(!await land(shot,S,my))return;await wait(250);if(my!==run)return}
+  const s=mkSim(S,shot);while(!s.done)step(s);S=i===D.shots.length-1?structuredClone(D.S):resolve(S,s,streak++,shot.call??null).T;if(!await land(shot,S,my))return;await wait(250);if(my!==run)return}
  G.S=structuredClone(D.S);arrive(D)}
-function arrive(D,skipped){watch(null);const S=D.S;hud();mode='idle';if(S.over){G=D;endTurn(true);return}
+function arrive(D,skipped){called=null;watch(null);const S=D.S;hud();mode='idle';if(S.over){G=D;endTurn(true);return}
  const tw=TW[twistOf(S)],next=nameOf(S,S.team);
  const end=D.shots[D.shots.length-1];
- sheet('Your shot, '+next,[skipped&&end?el('q',end.line):null,D.note?el('q',D.note):null,el('p',(S.hand?'They fouled, so you can put the cue ball anywhere. ':'')+(tw?'This turn: '+tw[0].toLowerCase()+', '+tw[1]+'.':'')),btn('Take my shot',()=>{run++;$('sheet').hidden=true;G={base:structuredClone(S),S:structuredClone(S),shots:[],note:''};save();startAim()},true),btn('Watch again',()=>replay(D))])}
+ sheet('Your shot, '+next,[skipped&&end?el('q',end.line):null,D.note?el('q',D.note):null,el('p',(S.hand?'They fouled, so you can put the cue ball anywhere. ':'')+(onEight(S)?'You are on the 8, so call your pocket. ':'')+(tw?'This turn: '+tw[0].toLowerCase()+', '+tw[1]+'.':'')),btn('Take my shot',()=>{run++;$('sheet').hidden=true;G={base:structuredClone(S),S:structuredClone(S),shots:[],note:''};save();startAim()},true),btn('Watch again',()=>replay(D))])}
 function openGame(h){watch(null);let D;try{D=decode(h)}catch{return false}
  merge(D.results);if(D.S.over&&!results.some(g=>gameId(g)===gameId(finished(D.S))))merge([finished(D.S)]);
  run++;sim=null;stroke=null;$('banner').replaceChildren();
@@ -701,7 +706,7 @@ tb.onpointermove=e=>{if(!drag||mode!=='aim')return;const p=toTable(e),q=cueAt();
   const ms=Math.max(1,e.timeStamp-drag.at),v=Math.hypot(e.clientX-drag.x,e.clientY-drag.y)/ms;drag.v=(drag.v??v)*.7+v*.3;
   aimT+=turn(a-drag.a)*Math.min(1,.22+drag.v*.85)*Math.min(1,Math.hypot(p[0]-q[0],p[1]-q[1])/50)}
  drag.a=a;drag.at=e.timeStamp;drag.x=e.clientX;drag.y=e.clientY};
-tb.onpointerup=e=>{if(drag&&!drag.moved&&!drag.move&&mode==='aim'){const p=toTable(e),q=cueAt();const to=Math.atan2(p[1]-q[1],p[0]-q[0])-aim;aimT=aim+Math.atan2(Math.sin(to),Math.cos(to))}drag=null};tb.onpointercancel=()=>{drag=null};
+tb.onpointerup=e=>{if(drag&&!drag.moved&&!drag.move&&mode==='aim'){const p=toTable(e),q=cueAt(),near=onEight(G.S)?holes(scale(G.S)).findIndex(h=>Math.hypot(h[0]-p[0],h[1]-p[1])<14):-1;if(near>=0){callPocket(near);drag=null;return}const to=Math.atan2(p[1]-q[1],p[0]-q[0])-aim;aimT=aim+Math.atan2(Math.sin(to),Math.cos(to))}drag=null};tb.onpointercancel=()=>{drag=null};
 const dial=$('dial');let dx0=null,dialX=0;const along=e=>document.body.classList.contains('tight')?e.clientY:e.clientX;
 dial.onpointerdown=e=>{wake();if(mode!=='aim')return;try{dial.setPointerCapture(e.pointerId)}catch{}dx0=along(e)};
 dial.onpointermove=e=>{if(dx0===null||mode!=='aim')return;const m=along(e)-dx0;dx0=along(e);dialX=(dialX+m)%12;dial.style.setProperty('--x',dialX+'px');aimT+=m*.0011};
@@ -714,7 +719,7 @@ pw.onpointerup=()=>{if(pd===null)return;pd=null;pow<.04?setPow(0):shoot()};pw.on
 function setSpin(x,y){const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}spin=[Math.round(x*7),Math.round(-y*7)];$('dot').style.transform=`translate(${x*14}px,${y*14}px)`}
 const sp=$('spin'),spinTo=e=>{const r=sp.getBoundingClientRect();setSpin((e.clientX-r.left-r.width/2)/15,(e.clientY-r.top-r.height/2)/15)};
 sp.onpointerdown=e=>{if(mode!=='aim')return;try{sp.setPointerCapture(e.pointerId)}catch{}spinTo(e)};sp.onpointermove=e=>{if(e.buttons&&mode==='aim')spinTo(e)};sp.ondblclick=()=>setSpin(0,0);
-tb.onkeydown=e=>{if(mode!=='aim')return;const k=e.key,f=e.shiftKey?.001:.01;if(k==='ArrowLeft')aimT-=f;else if(k==='ArrowRight')aimT+=f;else if(k==='ArrowDown')setPow(pow+.05);else if(k==='ArrowUp')setPow(pow-.05);else if(k===' '){wake();shoot()}else return;e.preventDefault()};
+tb.onkeydown=e=>{if(mode!=='aim')return;const k=e.key,f=e.shiftKey?.001:.01;if(k==='ArrowLeft')aimT-=f;else if(k==='ArrowRight')aimT+=f;else if(k==='ArrowDown')setPow(pow+.05);else if(k==='ArrowUp')setPow(pow-.05);else if(k===' '){wake();shoot()}else if(k>='1'&&k<='6'&&onEight(G.S))callPocket(k-1);else return;e.preventDefault()};
 function leave(){watch(null);run++;sim=null;stroke=null;mode='idle';clearTimeout(bT);$('banner').replaceChildren();show('home')}
 $('menu').onclick=()=>{const S=G.S,mine=mode==='aim',done=S.over,hide=()=>{$('sheet').hidden=true};
  sheet('Game menu',[btn('Keep playing',hide,true),btn('Save and leave',leave),
